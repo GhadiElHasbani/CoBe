@@ -42,7 +42,8 @@ class Round:
                  #evasion_pred_dist_to_com_limit: float = 0.4,
                  dbscan_eps: float = 0.15,
                  detect_isolated_individuals: bool = True,
-                 suffix: str = None
+                 suffix: str = None,
+                 round_id: str = None,
                  ):
         # Save experiment parameters
         self.file_path = file_path
@@ -51,7 +52,11 @@ class Round:
         self.n_agents = n_agents
         self.n_preds = n_preds
         self.round_id = suffix if suffix is not None else (file_path.split('/')[-2][1:2] if self.n_preds == 1 else file_path.split('/')[-2][:2])
+        self.round_name = (round_id if round_id is not None else self.round_id).upper()
         self.experiment_id = self.file_path.split('/')[-3]
+        print("----------------------------------")
+        print(f"Experiment: {self.experiment_id}, Round: {self.round_name}")
+        print("----------------------------------")
 
         width = ((2 ** 0.5) * radius + radius * 2) / 2
 
@@ -1101,10 +1106,11 @@ class Round:
                         smooth_metrics: bool = True, smoothing_args: Dict[str, Any] = None,
                         mark_speed_spike: bool = False, speed_spike_threshold: float = 10.,
                         rel_pos_at_bout_start: bool = True, with_plots: bool = True, with_csv: bool = True,
-                        with_hdf5: bool = False) -> None:
+                        with_hdf5: bool = False, specific_bout: List[str] = None) -> None:
         exp_plotter = RoundPlotter(self, **exp_plotter_args)
         com_speed = self.compute_agent_com_speed()
-        preds_speed = self.compute_predator_speed()
+        preds_speed = self.compute_predator_speed(smooth=True)
+        preds_speed_unsmoothed = self.compute_predator_speed()
         preds_acc = self.compute_predator_acceleration(smooth=False)
         preds_attack_angle = self.compute_predator_attack_angle(smooth=False)
         preds_n_preys_behind = self.compute_n_preys_behind_predator()
@@ -1117,6 +1123,9 @@ class Round:
         polarisation, polarisation_lr_info, polarisation_lr_window = self.compute_bout_evasion_polarisation(compute_at="all", smooth=smooth_metrics, smoothing_args=smoothing_args, fit_for="min")
         circularity, circularity_lr_info = self.compute_bout_evasion_circularity(all_timepoints=True, smooth=smooth_metrics, smoothing_args=smoothing_args, fit_for="max", fit_windows=polarisation_lr_window)
 
+        polarisation_unsmoothed, _, _ = self.compute_bout_evasion_polarisation(compute_at="all", smooth=False, fit_for="min")
+        circularity_unsmoothed, _ = self.compute_bout_evasion_circularity(all_timepoints=True, smooth=False)
+
         output_hdf5_file = f"{'/'.join(output_path.split('/')[:-2])}/bout_info.h5"
 
         #if os.path.isfile(output_hdf5_file) and with_hdf5:  # Empty the file if it already exists
@@ -1128,103 +1137,115 @@ class Round:
                 
                 bout_start, bout_end = self.pred_bout_bounds_filtered[pid_in_bout][bout_id]
                 bout_unique_id = self.pred_bout_ids_filtered[pid_in_bout][bout_id]
-                evasion_detected = True if self.bout_evasion_start_ids[pid_in_bout][bout_id] >= 0 else False
+                if specific_bout is None or bout_unique_id in specific_bout:
+                    evasion_detected = True if np.all(np.array(self.bout_evasion_start_ids[pid_in_bout][bout_id]) >= 0) else False
 
-                if with_hdf5:
-                    # HDF5 file
-                    output_hdf5 = h5py.File(output_hdf5_file, 'a', libver='latest')
-                    print(f"Writing bout data {self.pred_bout_ids_filtered[pid_in_bout][bout_id]} to {output_hdf5_file}...")
-                    experiment_group = output_hdf5.require_group(self.experiment_id)
-                    round_group = experiment_group.require_group(self.round_id)
-                    bout_group = round_group.create_group(bout_unique_id)
+                    if with_hdf5:
+                        # HDF5 file
+                        output_hdf5 = h5py.File(output_hdf5_file, 'a', libver='latest')
+                        print(f"Writing bout data {self.pred_bout_ids_filtered[pid_in_bout][bout_id]} to {output_hdf5_file}...")
+                        experiment_group = output_hdf5.require_group(self.experiment_id)
+                        round_group = experiment_group.require_group(self.round_name)
+                        bout_group = round_group.create_group(bout_unique_id)
 
-                    # Bout characteristics
-                    bout_characteristics_group = bout_group.create_group('bout_characteristics')
-                    bout_characteristics_group.create_dataset('bout_id', dtype='S10', data=[bout_unique_id.encode("ascii", "ignore")])
-                    bout_characteristics_group.create_dataset('bout_duration_secs', dtype='f', data=self.timestamps[bout_end] - self.timestamps[bout_start])
-                    bout_characteristics_group.create_dataset('bout_framerate', dtype='f', data=self.avg_fs)
-                    bout_characteristics_group.create_dataset('prey_trajectory', dtype='f', data=[self.agent_data_arrs[aid][bout_start:bout_end] for aid in range(self.n_agents)])
-                    bout_characteristics_group.create_dataset('predator_trajectory', dtype='f', data=[self.pred_data_arrs[pid][bout_start:bout_end] for pid in range(self.n_preds)])
-                    bout_characteristics_group.create_dataset('evasion_detected', dtype='i', data=1 if evasion_detected else 0)
-                    bout_characteristics_group.create_dataset('evasion_start', dtype='i', data=self.bout_evasion_start_ids[pid_in_bout][bout_id] if evasion_detected else -1)
-                    bout_characteristics_group.create_dataset('evasion_end', dtype='i', data=self.bout_evasion_end_ids[pid_in_bout][bout_id] if evasion_detected else -1)
-                    # fountain detection and score manual/automatic....
-                    bout_characteristics_group.create_dataset('isolated_individual_detected', dtype='i', data=1 if np.any([len(self.preds_isolated_individuals[pid_in_bout][bout_id][tid]) > 0 for tid in range(bout_end - bout_start)]) else 0)
+                        # Bout characteristics
+                        bout_characteristics_group = bout_group.create_group('bout_characteristics')
+                        bout_characteristics_group.create_dataset('bout_id', dtype='S10', data=[bout_unique_id.encode("ascii", "ignore")])
+                        bout_characteristics_group.create_dataset('bout_duration_secs', dtype='f', data=self.timestamps[bout_end] - self.timestamps[bout_start])
+                        bout_characteristics_group.create_dataset('bout_framerate', dtype='f', data=self.avg_fs)
+                        bout_characteristics_group.create_dataset('prey_trajectory', dtype='f', data=[self.agent_data_arrs[aid][bout_start:bout_end] for aid in range(self.n_agents)])
+                        bout_characteristics_group.create_dataset('predator_trajectory', dtype='f', data=[self.pred_data_arrs[pid][bout_start:bout_end] for pid in range(self.n_preds)])
+                        bout_characteristics_group.create_dataset('evasion_detected', dtype='i', data=len(self.bout_evasion_start_ids[pid_in_bout][bout_id]) if evasion_detected else 0)
+                        bout_characteristics_group.create_dataset('evasion_start', dtype='i', data=self.bout_evasion_start_ids[pid_in_bout][bout_id] if evasion_detected else -1)
+                        bout_characteristics_group.create_dataset('evasion_end', dtype='i', data=self.bout_evasion_end_ids[pid_in_bout][bout_id] if evasion_detected else -1)
+                        bout_characteristics_group.create_dataset('evasion_start_timestamp', dtype='f', data=self.bout_evasion_start_times[pid_in_bout][bout_id] if evasion_detected else -1)
+                        bout_characteristics_group.create_dataset('evasion_end_timestamp', dtype='f', data=self.bout_evasion_end_times[pid_in_bout][bout_id] if evasion_detected else -1)
+                        # fountain detection and score manual/automatic....
+                        bout_characteristics_group.create_dataset('isolated_individual_detected', dtype='i', data=1 if np.any([len(self.preds_isolated_individuals[pid_in_bout][bout_id][tid]) > 0 for tid in range(bout_end - bout_start)]) else 0)
 
-                    # Prey characteristics
-                    prey_characteristics_group = bout_group.create_group('prey_characteristics')
-                        # fount characteristics manual scores...
-                    prey_characteristics_group.create_dataset('circularity', dtype='f', data=circularity[pid_in_bout][bout_id] if evasion_detected else np.nan)
-                    prey_characteristics_group.create_dataset('convexity', dtype='f', data=convexity[pid_in_bout][bout_id] if evasion_detected else np.nan)
-                    prey_characteristics_group.create_dataset('polarisation', dtype='f', data=polarisation[pid_in_bout][bout_id] if evasion_detected else np.nan)
-                    prey_characteristics_group.create_dataset('circularity_lr_slope', dtype='f', data=circularity_lr_info[pid_in_bout][bout_id][1] if evasion_detected else np.nan)
-                    prey_characteristics_group.create_dataset('polarisation_lr_slope', dtype='f', data=polarisation_lr_info[pid_in_bout][bout_id][1] if evasion_detected else np.nan)
-                    prey_characteristics_group.create_dataset('circularity_lr_window_fit_bound_values', dtype='f', data=[circularity_lr_info[pid_in_bout][bout_id][1] * (polarisation_lr_window[pid_in_bout][bout_id] - self.bout_evasion_start_ids[pid_in_bout][bout_id]) + circularity_lr_info[pid_in_bout][bout_id][0],
-                                                                                                                             circularity_lr_info[pid_in_bout][bout_id][1]] if evasion_detected else np.nan)
-                    prey_characteristics_group.create_dataset('circularity_lr_window_bound_values', dtype='f', data=[circularity[pid_in_bout][bout_id][self.bout_evasion_start_ids[pid_in_bout][bout_id]],
-                                                                                                                         circularity[pid_in_bout][bout_id][polarisation_lr_window[pid_in_bout][bout_id]]] if evasion_detected else np.nan)
-                    prey_characteristics_group.create_dataset('polarisation_lr_window_fit_bound_values', dtype='f', data=[polarisation_lr_info[pid_in_bout][bout_id][1] * (polarisation_lr_window[pid_in_bout][bout_id] - self.bout_evasion_start_ids[pid_in_bout][bout_id]) + polarisation_lr_info[pid_in_bout][bout_id][0],
-                                                                                                                              polarisation_lr_info[pid_in_bout][bout_id][1]] if evasion_detected else np.nan)
-                    prey_characteristics_group.create_dataset('polarisation_lr_window_bound_values', dtype='f', data=[polarisation[pid_in_bout][bout_id][self.bout_evasion_start_ids[pid_in_bout][bout_id]],
-                                                                                                                          polarisation[pid_in_bout][bout_id][polarisation_lr_window[pid_in_bout][bout_id]]] if evasion_detected else np.nan)
+                        # Prey characteristics
+                        prey_characteristics_group = bout_group.create_group('prey_characteristics')
+                            # fount characteristics manual scores...
+                        prey_characteristics_group.create_dataset('circularity', dtype='f', data=circularity[pid_in_bout][bout_id] if evasion_detected else np.nan)
+                        prey_characteristics_group.create_dataset('convexity', dtype='f', data=convexity[pid_in_bout][bout_id] if evasion_detected else np.nan)
+                        prey_characteristics_group.create_dataset('polarisation', dtype='f', data=polarisation[pid_in_bout][bout_id] if evasion_detected else np.nan)
+                        prey_characteristics_group.create_dataset('circularity_raw', dtype='f', data=circularity_unsmoothed[pid_in_bout][bout_id] if evasion_detected else np.nan)
+                        prey_characteristics_group.create_dataset('polarisation_raw', dtype='f', data=polarisation_unsmoothed[pid_in_bout][bout_id] if evasion_detected else np.nan)
+                        prey_characteristics_group.create_dataset('circularity_lr_slope', dtype='f', data=[circularity_lr_info[pid_in_bout][bout_id][evasion_id][1] for evasion_id in range(len(self.bout_evasion_start_ids[pid_in_bout][bout_id]))] if evasion_detected else np.nan)
+                        prey_characteristics_group.create_dataset('polarisation_lr_slope', dtype='f', data=[polarisation_lr_info[pid_in_bout][bout_id][evasion_id][1] for evasion_id in range(len(self.bout_evasion_start_ids[pid_in_bout][bout_id]))] if evasion_detected else np.nan)
+                        prey_characteristics_group.create_dataset('circularity_lr_window_fit_bound_values', dtype='f', data=[[circularity_lr_info[pid_in_bout][bout_id][evasion_id][1] * (self.bout_evasion_start_times[pid_in_bout][bout_id][evasion_id]) + circularity_lr_info[pid_in_bout][bout_id][evasion_id][0],
+                                                                                                                              circularity_lr_info[pid_in_bout][bout_id][evasion_id][1] * (self.timestamps[bout_start:bout_end][polarisation_lr_window[pid_in_bout][bout_id][evasion_id] + 1 + self.bout_evasion_start_ids[pid_in_bout][bout_id][evasion_id]]) + circularity_lr_info[pid_in_bout][bout_id][evasion_id][0]] for evasion_id in range(len(self.bout_evasion_start_ids[pid_in_bout][bout_id]))] if evasion_detected else np.nan)
+                        prey_characteristics_group.create_dataset('circularity_lr_window_bound_values', dtype='f', data=[[circularity[pid_in_bout][bout_id][self.bout_evasion_start_ids[pid_in_bout][bout_id][evasion_id]],
+                                                                                                                             circularity[pid_in_bout][bout_id][polarisation_lr_window[pid_in_bout][bout_id][evasion_id] + self.bout_evasion_start_ids[pid_in_bout][bout_id][evasion_id] + 1]] for evasion_id in range(len(self.bout_evasion_start_ids[pid_in_bout][bout_id]))] if evasion_detected else np.nan)
+                        prey_characteristics_group.create_dataset('polarisation_lr_window_fit_bound_values', dtype='f', data=[[polarisation_lr_info[pid_in_bout][bout_id][evasion_id][1] * (self.bout_evasion_start_times[pid_in_bout][bout_id][evasion_id]) + polarisation_lr_info[pid_in_bout][bout_id][evasion_id][0],
+                                                                                                                               polarisation_lr_info[pid_in_bout][bout_id][evasion_id][1] * (self.timestamps[bout_start:bout_end][polarisation_lr_window[pid_in_bout][bout_id][evasion_id] + 1 + self.bout_evasion_start_ids[pid_in_bout][bout_id][evasion_id]]) + polarisation_lr_info[pid_in_bout][bout_id][evasion_id][0]] for evasion_id in range(len(self.bout_evasion_start_ids[pid_in_bout][bout_id]))] if evasion_detected else np.nan)
+                        prey_characteristics_group.create_dataset('polarisation_lr_window_bound_values', dtype='f', data=[[polarisation[pid_in_bout][bout_id][self.bout_evasion_start_ids[pid_in_bout][bout_id][evasion_id]],
+                                                                                                                              polarisation[pid_in_bout][bout_id][polarisation_lr_window[pid_in_bout][bout_id][evasion_id] + self.bout_evasion_start_ids[pid_in_bout][bout_id][evasion_id] + 1]] for evasion_id in range(len(self.bout_evasion_start_ids[pid_in_bout][bout_id]))] if evasion_detected else np.nan)
 
-                    # Isolates characteristics
-                    isolates_characteristics_group = bout_group.create_group('isolates_characteristics')
-                    isolates_characteristics_group.create_dataset('isolated_individual_ids', dtype='i', data=flatten([self.preds_isolated_individuals[pid_in_bout][bout_id][tid] for tid in range(bout_end - bout_start) if len(self.preds_isolated_individuals[pid_in_bout][bout_id][tid]) > 0]) if evasion_detected else -1)
-                    isolates_characteristics_group.create_dataset('isolated_individual_timeframes', dtype='i', data=flatten([[tid for _ in range(len(self.preds_isolated_individuals[pid_in_bout][bout_id][tid]))] for tid in range(bout_end - bout_start) if len(self.preds_isolated_individuals[pid_in_bout][bout_id][tid]) > 0]) if evasion_detected else -1)
-                    isolates_characteristics_group.create_dataset('isolated_individual_relative_positions', dtype='i', data=flatten([[self.preds_agents_rel_pos[pid_in_bout][bout_id][0 if rel_pos_at_bout_start else 1][isolate] for isolate in self.preds_isolated_individuals[pid_in_bout][bout_id][tid]] for tid in range(bout_end - bout_start) if len(self.preds_isolated_individuals[pid_in_bout][bout_id][tid]) > 0]) if evasion_detected else -1)
-                    isolates_characteristics_group.create_dataset('isolated_individual_angular_position_wrt_pred_speed', dtype='f', data=agent_rel_pos_to_pred_vel[pid_in_bout][bout_id] if evasion_detected else np.nan)
+                        # Isolates characteristics
+                        isolates_characteristics_group = bout_group.create_group('isolates_characteristics')
+                        isolates_characteristics_group.create_dataset('isolated_individual_ids', dtype='i', data=flatten([self.preds_isolated_individuals[pid_in_bout][bout_id][tid] for tid in range(bout_end - bout_start) if len(self.preds_isolated_individuals[pid_in_bout][bout_id][tid]) > 0]) if evasion_detected else -1)
+                        isolates_characteristics_group.create_dataset('isolated_individual_timeframes', dtype='i', data=flatten([[tid for _ in range(len(self.preds_isolated_individuals[pid_in_bout][bout_id][tid]))] for tid in range(bout_end - bout_start) if len(self.preds_isolated_individuals[pid_in_bout][bout_id][tid]) > 0]) if evasion_detected else -1)
 
-                    # Predator characteristics
-                    pred_characteristics_group = bout_group.create_group('predator_characteristics')
-                    pred_characteristics_group.create_dataset('predator_speed', dtype='f', data=preds_speed[pid_in_bout][bout_start:bout_end])
-                    pred_characteristics_group.create_dataset('predator_attack_angle', dtype='f', data=preds_attack_angle[pid_in_bout][bout_start:bout_end])
-                    pred_characteristics_group.create_dataset('predator_distance_to_com', dtype='f', data=preds_dist_to_com[pid_in_bout][bout_start:bout_end])
-                    pred_characteristics_group.create_dataset('predator_attack_straightness_evasion', dtype='f', data=preds_straightness_evasion[pid_in_bout][bout_id] if evasion_detected else np.nan)
-                    pred_characteristics_group.create_dataset('predator_attack_straightness_bout', dtype='f', data=preds_straightness_bout[pid_in_bout][bout_id])
+                        isolates_characteristics_group.create_dataset('isolated_individual_relative_positions', dtype='i', data=[flatten([[self.preds_agents_rel_pos[pid_in_bout][bout_id][evasion_id][0 if rel_pos_at_bout_start else 1][isolate] for isolate in self.preds_isolated_individuals[pid_in_bout][bout_id][tid]] for tid in range(bout_end - bout_start) if len(self.preds_isolated_individuals[pid_in_bout][bout_id][tid]) > 0]) for evasion_id in range(len(self.bout_evasion_start_ids[pid_in_bout][bout_id]))] if evasion_detected else -1)
+                        angular_pos_group = isolates_characteristics_group.create_group('isolated_individual_angular_position_wrt_pred_speed')
+                        for evasion_id in range(len(self.bout_evasion_start_ids[pid_in_bout][bout_id])):
+                            angular_pos_group.create_dataset(f'evasion_{evasion_id}', dtype='f', data=agent_rel_pos_to_pred_vel[pid_in_bout][bout_id][evasion_id] if evasion_detected else np.nan)
 
-                    output_hdf5.close()
+                        # Predator characteristics
+                        pred_characteristics_group = bout_group.create_group('predator_characteristics')
+                        pred_characteristics_group.create_dataset('predator_speed', dtype='f', data=preds_speed[pid_in_bout][bout_start:bout_end])
+                        pred_characteristics_group.create_dataset('predator_speed_raw', dtype='f', data=preds_speed_unsmoothed[pid_in_bout][bout_start:bout_end])
+                        pred_characteristics_group.create_dataset('predator_position_attack_angle', dtype='f', data=preds_attack_angle[pid_in_bout][bout_start:bout_end])
+                        pred_characteristics_group.create_dataset('predator_distance_to_com', dtype='f', data=preds_dist_to_com[pid_in_bout][bout_start:bout_end])
+                        pred_characteristics_group.create_dataset('predator_attack_straightness_evasion', dtype='f', data=preds_straightness_evasion[pid_in_bout][bout_id] if evasion_detected else np.nan) # might need to accommodate list datatype?
+                        pred_characteristics_group.create_dataset('predator_attack_straightness_bout', dtype='f', data=preds_straightness_bout[pid_in_bout][bout_id])
 
-                if with_csv:
-                    print(f"Writing bout {self.pred_bout_ids_filtered[pid_in_bout][bout_id]}...")
-                    bout_output_path = f"{output_path}/{self.pred_bout_ids_filtered[pid_in_bout][bout_id]}"
-                    if not os.path.exists(bout_output_path):
-                        os.makedirs(bout_output_path)
+                        output_hdf5.close()
 
-                    # CSV file
-                    output_csv = f"{bout_output_path}/{self.pred_bout_ids_filtered[pid_in_bout][bout_id]}.csv"
+                    if with_csv:
+                        print(f"Writing bout {self.pred_bout_ids_filtered[pid_in_bout][bout_id]}...")
+                        bout_output_path = f"{output_path}/{self.pred_bout_ids_filtered[pid_in_bout][bout_id]}"
+                        if not os.path.exists(bout_output_path):
+                            os.makedirs(bout_output_path)
 
-                    if os.path.isfile(output_csv):  # Empty the file if it already exists
-                        f = open(output_csv, "w+")
-                        f.close()
+                        # CSV file
+                        output_csv = f"{bout_output_path}/{self.pred_bout_ids_filtered[pid_in_bout][bout_id]}.csv"
 
-                    with open(output_csv, 'a') as output_file:
-                        header = ",".join(["timestep", "timestamp", "coms", "circularity", "convexity", "polarisation"])
-                        for aid in range(self.n_agents):
-                            header = ",".join([header, f"x{aid}", f"y{aid}"])
-                        for pid in range(self.n_preds):
-                            header = ",".join([header, f"prx{pid}", f"pry{pid}",
-                                                       f"prs{pid}", f"pra{pid}", f"praa{pid}", f"prnpb{pid}"])
-                        output_file.write(f"{header}\n")
+                        if os.path.isfile(output_csv):  # Empty the file if it already exists
+                            f = open(output_csv, "w+")
+                            f.close()
 
-                        for idx in range(bout_start, bout_end):
-                            line = ",".join([str(self.timesteps[idx]), str(self.timestamps[idx]), str(com_speed[idx]),
-                                             str(circularity[pid_in_bout][bout_id][idx - bout_start]),
-                                             str(convexity[pid_in_bout][bout_id][idx - bout_start]),
-                                             str(polarisation[pid_in_bout][bout_id][idx - bout_start])])
+                        with open(output_csv, 'a') as output_file:
+                            header = ",".join(["timestep", "timestamp", "coms", "circularity", "circularity_raw", "convexity", "polarisation", "polarisation_raw"])
                             for aid in range(self.n_agents):
-                                line = ",".join([line, str(self.agents_data[aid][idx][0]), str(self.agents_data[aid][idx][1])])
+                                header = ",".join([header, f"x{aid}", f"y{aid}"])
                             for pid in range(self.n_preds):
-                                line = ",".join([line, str(self.preds_data[pid][idx][0]), str(self.preds_data[pid][idx][1]),
-                                                       str(preds_speed[pid][idx]), str(preds_acc[pid][idx]),
-                                                       str(preds_attack_angle[pid][idx]), str(preds_n_preys_behind[pid][idx])])
-                            output_file.write(f"{line}\n")
-                if with_plots:
-                    # Video
-                    # change to single bout
-                    exp_plotter.plot_single_bout(bout_id=self.pred_bout_ids_filtered[pid_in_bout][bout_id], show_com=True, save=True, show=False,
-                                                 mark_speed_spike=mark_speed_spike, speed_spike_threshold=speed_spike_threshold,
-                                                 out_file_path=f"{bout_output_path}/bout_divisions_{self.pred_bout_ids_filtered[pid_in_bout][bout_id]}.mp4")
+                                header = ",".join([header, f"prx{pid}", f"pry{pid}",
+                                                           f"prs{pid}", f"pra{pid}", f"praa{pid}", f"prnpb{pid}"])
+                            output_file.write(f"{header}\n")
+
+                            for idx in range(bout_start, bout_end):
+                                line = ",".join([str(self.timesteps[idx]), str(self.timestamps[idx]), str(com_speed[idx]),
+                                                 str(circularity[pid_in_bout][bout_id][idx - bout_start]),
+                                                 str(circularity_unsmoothed[pid_in_bout][bout_id][idx - bout_start]),
+                                                 str(convexity[pid_in_bout][bout_id][idx - bout_start]),
+                                                 str(polarisation[pid_in_bout][bout_id][idx - bout_start]),
+                                                 str(polarisation_unsmoothed[pid_in_bout][bout_id][idx - bout_start])])
+                                for aid in range(self.n_agents):
+                                    line = ",".join([line, str(self.agents_data[aid][idx][0]), str(self.agents_data[aid][idx][1])])
+                                for pid in range(self.n_preds):
+                                    line = ",".join([line, str(self.preds_data[pid][idx][0]), str(self.preds_data[pid][idx][1]),
+                                                           str(preds_speed[pid][idx]), str(preds_acc[pid][idx]),
+                                                           str(preds_attack_angle[pid][idx]), str(preds_n_preys_behind[pid][idx])])
+                                output_file.write(f"{line}\n")
+                    if with_plots:
+                        # Video
+                        # change to single bout
+                        exp_plotter.plot_single_bout(bout_id=self.pred_bout_ids_filtered[pid_in_bout][bout_id], show_com=True, save=True, show=False,
+                                                     smoothing_args=smoothing_args,
+                                                     mark_speed_spike=mark_speed_spike, speed_spike_threshold=speed_spike_threshold,
+                                                     out_file_path=f"{bout_output_path}/bout_divisions_{self.pred_bout_ids_filtered[pid_in_bout][bout_id]}.mp4")
 
     def write_round_info(self, output_path: str, exp_plotter_args: Dict[str, Any],):
         exp_plotter = RoundPlotter(self, **exp_plotter_args)
