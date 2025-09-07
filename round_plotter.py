@@ -126,7 +126,8 @@ class RoundPlotter:
                               preds_data_vel[pid][t][1] / vel_vector_norm,
                               color=self.colors[pid][:-1], linestyle='--', label='predator velocity')
                     if quiverkey and pid == 0:
-                        ax.quiverkey(q, X=0.716, Y=0.775 if showing_prey_rel_pos else 0.83, U=1, label='predator velocity', labelpos='E', fontproperties={'size': 7}, zorder=2, labelsep=0.05)
+                        shared_pred_adjustment = 0.0175 if self.round.n_preds > 1 else 0
+                        ax.quiverkey(q, X=0.716, Y=(0.775 if showing_prey_rel_pos else 0.83) - shared_pred_adjustment, U=1, label='velocity', labelpos='E', fontproperties={'size': 7}, zorder=2, labelsep=0.05)
                     perpendicular_vector = get_perpendicular_vector(np.array([preds_data_vel[pid][t][0], preds_data_vel[pid][t][1]]) / vel_vector_norm) * 10 + pred_data[t]
                     ax.plot((perpendicular_vector[0][0], pred_data[t][0], perpendicular_vector[1][0]),
                             (perpendicular_vector[0][1], pred_data[t][1], perpendicular_vector[1][1]), color='k',
