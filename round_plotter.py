@@ -63,7 +63,9 @@ class RoundPlotter:
 
     def update_agent_trajectories(self, agents_data: List[List[Tuple[float, float]]], ax: plt.Axes, t: int, z: float,
                                   force_2d:bool=False, keep_agent_history: bool = False, keep_com_history: bool = True,
-                                  show_com: bool = False, agent_com: NDArray[float] = None, max_n_agents: int = None, color:str =None) -> None:
+                                  show_com: bool = False, show_com_vel_vec: bool = False, agent_com: NDArray[float] = None,
+                                  agent_com_vel: NDArray[float] = None, max_n_agents: int = None, color:str =None,
+                                  show_individual_agents: bool = True) -> None:
         def plot_agent_markers(agent_data: Union[List[Tuple[float, float]], NDArray[float]], ax: plt.Axes, t: int, z: float, marker: str='o', s:int=25,
                                c: str = None, force_2d:bool=False):
             x = agent_data[t][0]
@@ -76,13 +78,19 @@ class RoundPlotter:
 
         for aid in range(min([max_n_agents if max_n_agents is not None else self.round.n_agents, self.round.n_agents])):
             agent_data = agents_data[aid]
-            plot_agent_markers(agent_data, ax=ax, t=t, z=z, force_2d=force_2d, c=color)
+            if show_individual_agents:
+                plot_agent_markers(agent_data, ax=ax, t=t, z=z, force_2d=force_2d, c=color)
 
             if keep_agent_history:
                 self.plot_agent_trajectories(agent_data, ax=ax, t=t, force_2d=force_2d)
 
         if show_com:
             plot_agent_markers(agent_com, ax=ax, t=t, z=z, marker='x', s=100, c='black', force_2d=force_2d)
+            if show_com_vel_vec:
+                vel_vector_norm = np.linalg.norm(agent_com_vel[t])
+                ax.quiver(agent_com[t][0], agent_com[t][1], agent_com_vel[t][0] / vel_vector_norm,
+                              agent_com_vel[t][1] / vel_vector_norm,
+                              color='black', linestyle='--', label='prey COM velocity')
             if keep_com_history:
                 self.plot_agent_trajectories(agent_com, ax=ax, t=t, cmap='Greys', force_2d=force_2d)
 
@@ -145,7 +153,7 @@ class RoundPlotter:
                             show_arena_borders: bool = True, show_com: bool = False, agent_com=NDArray[float], quiverkey: bool = False,
                             preds_data_vel: List[NDArray[float]] = None, show_pred_vel_vector: bool = False, show_true_arena_border: bool = False,
                             force_2d: bool = False, keep_com_history: bool = True, keep_agent_history: bool = False, showing_prey_rel_pos: bool = False,
-                            agent_color:str= None) -> None:
+                            agent_color:str= None, show_com_vel_vec: bool = False, agent_com_vel: NDArray[float] = None,show_individual_agents: bool = True) -> None:
         if not keep_pred_history:
             force_2d = True
 
@@ -155,6 +163,7 @@ class RoundPlotter:
 
         # agent data
         self.update_agent_trajectories(agents_data=agents_data, ax=ax, t=t, z=z, show_com=show_com, agent_com=agent_com,
+                                       show_com_vel_vec=show_com_vel_vec, agent_com_vel=agent_com_vel, show_individual_agents=show_individual_agents,
                                        force_2d=force_2d, keep_com_history=keep_com_history, keep_agent_history=keep_agent_history, color=agent_color)
 
         # predator data
@@ -666,11 +675,7 @@ class RoundPlotter:
                          show_pred_vel_vector: bool = True, mark_speed_spike: bool = False, speed_spike_threshold: float = 10.,
                          smooth_metrics: bool = True, smoothing_args: Dict = None, use_polarisation_fit_windows: bool = True, show_true_arena_border: bool = True,
                          save: bool = False, out_file_path: str = "bout.mp4", show: bool = True, color_agents_by_rel_pos: bool = True,
-                         rel_pos_at_evasion_start: bool = False, plot_com_vel_vec: bool = False):
-        if smooth_metrics and smoothing_args is None:
-            smoothing_args = {'smoothing_method': 'window',
-                              'kernel': lambda z: 1,
-                              'window_size': 10}
+                         rel_pos_at_evasion_start: bool = False, show_com_vel_vec: bool = True):
 
         def update(t: int, args_dict: Dict) -> Dict:
 
@@ -688,8 +693,8 @@ class RoundPlotter:
             args_dict['ax_bout_info'].set_xlabel("Time [s]")
             args_dict['ax_bout_info'].set_ylabel("Predator in bout speed [m/s]")
 
-            self.update_trajectories(agents_data=agents_data, preds_data=preds_data,
-                                     ax=args_dict['ax'], t=t, z=timestamps[t], show_com=show_com, agent_com=agent_com, quiverkey=True, showing_prey_rel_pos=color_agents_by_rel_pos,
+            self.update_trajectories(agents_data=agents_data, preds_data=preds_data, show_individual_agents=True,
+                                     ax=args_dict['ax'], t=t, z=timestamps[t], show_com=False, showing_prey_rel_pos=color_agents_by_rel_pos, quiverkey=True,
                                      show_pred_vel_vector=show_pred_vel_vector, preds_data_vel=preds_data_vel, keep_pred_history=keep_pred_history, agent_color="grey",
                                      keep_com_history=keep_com_history, keep_agent_history=keep_agent_history, force_2d=force_2d, show_true_arena_border=show_true_arena_border)
 
@@ -813,12 +818,15 @@ class RoundPlotter:
             args_dict['ax_bout_info'].plot(timestamps, pred_speed_smoothed, color=self.colors[pid_in_bout][:-1])
             #args_dict['ax_bout_info'].plot(timestamps, prey_on_both_sides_of_pred[pid_in_bout], color=self.colors[pid_in_bout][:-1])
             args_dict['ax'].legend(handles=legend_elements, labels=labels, loc='upper right', prop={'size': 7}).set_zorder(1)
-            if plot_com_vel_vec:
-                norm = np.linalg.norm(self.round.compute_agent_com_velocity()[bout_start:bout_end][t])
-                args_dict['ax'].quiver(self.round.agent_com[bout_start:bout_end][t][0],
-                                       self.round.agent_com[bout_start:bout_end][t][1],
-                                       self.round.compute_agent_com_velocity()[bout_start:bout_end][t][0] / norm,
-                                       self.round.compute_agent_com_velocity()[bout_start:bout_end][t][1] / norm)
+
+            self.update_trajectories(agents_data=agents_data, preds_data=preds_data, show_individual_agents=False,
+                                     ax=args_dict['ax'], t=t, z=timestamps[t], show_com=show_com, agent_com=agent_com,
+                                     quiverkey=False, showing_prey_rel_pos=color_agents_by_rel_pos,
+                                     show_pred_vel_vector=False, show_com_vel_vec=show_com_vel_vec, agent_com_vel=agent_com_vel,
+                                     keep_pred_history=False, agent_color="grey",
+                                     keep_com_history=keep_com_history, keep_agent_history=False,
+                                     force_2d=force_2d, show_true_arena_border=True)
+
             return args_dict
 
         pid_in_bout = int(bout_id.split('_')[1]) - 1 if self.round.n_preds > 1 else 0
@@ -827,6 +835,7 @@ class RoundPlotter:
 
         agents_data = [self.round.agents_data[aid][bout_start:bout_end] for aid in range(self.round.n_agents)]
         agent_com = self.round.agent_com[bout_start:bout_end]
+        agent_com_vel = self.round.compute_agent_com_velocity()[bout_start:bout_end]
         preds_data = [self.round.preds_data[pid][bout_start:bout_end] for pid in range(self.round.n_preds)]
         pred_speed = self.round.compute_predator_speed()[pid_in_bout][bout_start:bout_end]
         pred_speed_smoothed = self.round.compute_predator_speed(smooth=True, smoothing_args=smoothing_args)[pid_in_bout][bout_start:bout_end]
