@@ -38,8 +38,8 @@ class Round:
                  speed_tolerance: float = 1.,
                  absolute_speed_threshold: float = None,
                  bout_ids_to_remove: Iterable[str] = None,
-                 evasion_vel_angle_change_limit: float = 90.,
-                 evasion_pred_dist_to_com_limit: float = 0.4,
+                 #evasion_vel_angle_change_limit: float = 90.,
+                 #evasion_pred_dist_to_com_limit: float = 0.4,
                  dbscan_eps: float = 0.15,
                  detect_isolated_individuals: bool = True,
                  suffix: str = None
@@ -166,10 +166,10 @@ class Round:
         self.segment_into_bouts(dist_tolerance=dist_tolerance, margin=margin,
                                 min_bout_length=min_bout_length,
                                 speed_threshold=speed_threshold, speed_tolerance=speed_tolerance,
-                                 absolute_speed_threshold=absolute_speed_threshold,
+                                absolute_speed_threshold=absolute_speed_threshold,
                                 bout_ids_to_remove=bout_ids_to_remove)
-        self.compute_bout_evasion_bounds(vel_angle_change_limit=evasion_vel_angle_change_limit,
-                                         pred_dist_to_com_limit=evasion_pred_dist_to_com_limit)
+        self.compute_bout_evasion_bounds()#vel_angle_change_limit=evasion_vel_angle_change_limit,
+                                         #pred_dist_to_com_limit=evasion_pred_dist_to_com_limit)
 
         if detect_isolated_individuals:
             self.preds_agents_rel_pos = None
@@ -494,7 +494,7 @@ class Round:
             [self.agent_com[pred_bout_bound_discarded[0]:pred_bout_bound_discarded[1]] for pred_bout_bound_discarded in
              pred_bout_bounds_discarded[i]]) if len(pred_bout_bounds_discarded[i]) > 0 else [] for i in range(len(pred_bout_bounds_discarded))]
 
-    def compute_bout_evasion_bounds(self,
+    def compute_bout_evasion_bounds_old(self,
                                     vel_angle_change_limit: float = 90.,
                                     pred_dist_to_com_limit: float = 0.4,
                                     jitter_reset_mechanism: bool = True,
@@ -593,6 +593,117 @@ class Round:
                     self.bout_evasion_end_ids[pid].append(-1)
 
             print(f"--> {evasions_count} evasions detected for predator {pid + 1}")
+
+    def compute_bout_evasion_bounds(self):
+        print("Computing bout evasion bounds")
+
+        self.bout_evasion_start_times = [[] for _ in range(self.n_preds)]
+        self.bout_evasion_start_ids = [[] for _ in range(self.n_preds)]
+
+        self.bout_evasion_end_times = [[] for _ in range(self.n_preds)]
+        self.bout_evasion_end_ids = [[] for _ in range(self.n_preds)]
+        for pid in range(self.n_preds):
+            evasions_count = 0
+            for i in range(len(self.pred_bout_bounds_filtered[pid])):
+                bout_start, bout_end = self.pred_bout_bounds_filtered[pid][i]
+                bout_id = self.pred_bout_ids_filtered[pid][i]
+                timestamps_bout = self.timestamps[bout_start:bout_end]
+                j_start_arr = []
+                j_end_arr = []
+                start_of_search = bout_start + 1 if i == 0 or evasion_end_previous_bout_ids <= bout_start else evasion_end_previous_bout_ids
+                for j in range(start_of_search, bout_end):
+
+                    x_coords = [self.agent_data_arrs[n_agent][j - 1][0] for n_agent in range(self.n_agents)]
+                    y_coords = [self.agent_data_arrs[n_agent][j - 1][1] for n_agent in range(self.n_agents)]
+
+                    x_pred_future = self.pred_data_arrs[pid][j][0]
+                    y_pred_future = self.pred_data_arrs[pid][j][1]
+
+                    x_pred_now = self.pred_data_arrs[pid][j - 1][0]
+                    y_pred_now = self.pred_data_arrs[pid][j - 1][1]
+
+                    pred_vel = np.array([x_pred_now - x_pred_future, y_pred_now - y_pred_future])
+                    rel_x = np.array(x_pred_now) - np.array(x_coords)
+                    rel_y = np.array(y_pred_now) - np.array(y_coords)
+
+                    dot_array = []
+                    for agent in range(self.n_agents):
+                        dot_array.append(np.dot(np.array([rel_x[agent], rel_y[agent]]), pred_vel))
+
+                    behind_mask = np.array(dot_array) < 0
+                    front_mask = np.array(dot_array) > 0
+
+                    if np.sum(behind_mask) >= self.n_agents:
+                        j_end_arr.append(j)
+
+                    cross_products = pred_vel[0] * rel_y[:] - pred_vel[1] * rel_x[:]
+                    left_mask = cross_products > 0
+                    right_mask = cross_products < 0
+
+                    front_left_mask = front_mask & left_mask
+                    front_right_mask = front_mask & right_mask
+
+                    behind_left_mask = behind_mask & left_mask
+                    behind_right_mask = behind_mask & right_mask
+                    # Combine: behind & left, behind & right
+                    behind_left = np.sum(behind_left_mask)
+                    behind_right = np.sum(behind_right_mask)
+                    front_left = np.sum(front_left_mask)
+                    front_right = np.sum(front_right_mask)
+
+                    if ((front_left > 0) & (front_right > 0)) & ((behind_left >= 1) | (behind_right >= 1)) & (
+                            behind_left + behind_right < self.n_agents):
+                        # print(j)
+                        j_start_arr.append(j)
+
+                    ######## check for continuity to eliminate edge-cases #######################
+                seq_arr = find_sequential_subarrays(j_start_arr)
+                evs_start_arr = []
+                evs_end_arr = []
+                for sl in range(len(seq_arr)):
+                    evs_start = seq_arr[sl][0]
+
+                    cond = np.array(j_end_arr) > np.array(evs_start)  ## end time should be bigger than start time
+                    idx = np.argmax(
+                        cond) if cond.any() else np.nan  ## if there is no such end time, then there is no evasion end -- nan
+                    if not np.isnan(idx):
+                        evs_end = j_end_arr[idx]  ### take the first element which is larger than the start_of evasion
+                    else:
+                        evs_end = bout_end - 1
+
+                    if sl == 0:
+                        evs_start_arr.append(evs_start)
+                        evs_end_arr.append(evs_end)
+                    if sl > 0:  # & (evs_start > evs_end_arr[sl-1]):
+                        evs_start_arr.append(evs_start)
+                        evs_end_arr.append(evs_end)
+
+                mask_start = np.array(evs_start_arr[1:]) > np.array(evs_end_arr[0:-1])
+                mask_start = np.insert(mask_start, 0, True)
+
+                if len(evs_start_arr) > 0:
+                    evs_start_arr = np.array(evs_start_arr)[mask_start] - 1
+                    evs_end_arr = np.array(evs_end_arr)[mask_start] - 1
+
+                    if i > 0 and evs_start_arr[0] == evasion_end_previous_bout_ids:
+                        evs_start_arr = evs_start_arr[1:]
+                        evs_end_arr = evs_end_arr[1:]
+                if len(evs_start_arr) > 0:
+                    self.bout_evasion_start_ids[pid].append(evs_start_arr - bout_start)
+                    self.bout_evasion_end_ids[pid].append(evs_end_arr - bout_start)
+                    self.bout_evasion_start_times[pid].append(timestamps_bout[evs_start_arr - bout_start])
+                    self.bout_evasion_end_times[pid].append(timestamps_bout[evs_end_arr - bout_start])
+
+                    evasion_end_previous_bout_ids = np.max(evs_end_arr)
+                else:
+                    self.bout_evasion_start_ids[pid].append([-1])
+                    self.bout_evasion_end_ids[pid].append([-1])
+                    self.bout_evasion_start_times[pid].append([-1])
+                    self.bout_evasion_end_times[pid].append([-1])
+
+                    if i == 0:
+                        evasion_end_previous_bout_ids = 0
+
 
     def compute_bout_evasion_straightness_metric(self, margin: int = 0, during_evasion: bool = True) -> List[NDArray[float]]:
         preds_bout_straightness_metric = []

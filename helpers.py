@@ -189,3 +189,11 @@ def get_perpendicular_vector(a: NDArray) -> NDArray:
 def compute_distance_traveled(arr: NDArray) -> float:
     return np.sum(np.sqrt(np.sum(np.diff(arr, axis=0)**2, axis=1)))
 
+
+def find_sequential_subarrays(arr):
+    arr = np.array(arr)
+    breaks = np.where(np.diff(arr) != 1)[0] + 1
+    subarrays = np.split(arr, breaks)
+
+    # Keep only runs of length > 2
+    return [sub.tolist() for sub in subarrays if len(sub) > 2]
