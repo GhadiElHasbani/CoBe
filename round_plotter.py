@@ -253,7 +253,7 @@ class RoundPlotter:
                                        t=t, t_start=t_start, linestyle='--', alpha=0.6)
             self.update_metric_ax_specs(preds_data_att, ax=args_dict['ax_att'],
                                         t=t, t_start=t_start, time_window_dur=time_window_dur,
-                                        metric="attack angle [degrees]", keep_y_axis_stable=True)
+                                        metric="predator position attack angle [degrees]", keep_y_axis_stable=True)
             # Number of prey agents behind predator
             self.update_predator_lines(preds_data_npb, ax=args_dict['ax_npb'],
                                        lines=[args_dict[f'npb_{pid}'] for pid in range(self.round.n_preds)],
@@ -708,7 +708,14 @@ class RoundPlotter:
                 args_dict['ax_convexity'].set_ylabel("Convexity")
                 args_dict['ax_polarisation'].set_ylabel("Polarisation")
                 args_dict['ax_pred_dist_to_com'].set_ylabel("Distance to COM [m]")
-                args_dict['ax_pred_attack_angle'].set_ylabel("Attack Angle [degrees]")
+                for evasion_id in range(len(bout_evasion_start_id)):
+                    args_dict['ax_pred_dist_to_com'].text(x=bout_evasion_start_time[evasion_id], y=np.max(pred_dist_to_com)+0.2,
+                                                          rotation=90, fontsize="x-small",
+                                                          s=f"{round(bout_evasion_start_time[evasion_id], 2)}")
+                    args_dict['ax_pred_dist_to_com'].text(x=bout_evasion_end_time[evasion_id], y=np.max(pred_dist_to_com)+0.2,
+                                                          rotation=90, fontsize="x-small",
+                                                          s=f"{round(bout_evasion_end_time[evasion_id], 2)}")
+                args_dict['ax_pred_attack_angle'].set_ylabel("Predator Position Attack Angle [degrees]")
 
                 args_dict['ax_polarisation'].set_xlim([timestamps[0], timestamps[-1]])
                 args_dict['ax_polarisation'].set_xlabel("Time [s]")
@@ -720,10 +727,11 @@ class RoundPlotter:
                 ax_polarisation.plot(timestamps, polarisation_unsmoothed, color=self.colors[pid_in_bout][:-1], alpha=0.6, linestyle='--')
                 for metric_id, metric_ax_name in enumerate(['ax_circularity', 'ax_convexity', 'ax_polarisation', 'ax_pred_dist_to_com', 'ax_pred_attack_angle']):
                     args_dict[metric_ax_name].plot(timestamps, metrics[metric_id], color=self.colors[pid_in_bout][:-1])
-                    args_dict[metric_ax_name].axvline(x=bout_evasion_start_time, ymin=mins[metric_id], ymax=maxs[metric_id],
-                                                      color=self.colors[pid_in_bout][:-1], linestyle=":", linewidth=1)
-                    args_dict[metric_ax_name].axvline(x=bout_evasion_end_time, ymin=mins[metric_id], ymax=maxs[metric_id],
-                                                      color=self.colors[pid_in_bout][:-1], linestyle=":", linewidth=1)
+                    for evasion_id in range(len(bout_evasion_start_id)):
+                        args_dict[metric_ax_name].axvline(x=bout_evasion_start_time[evasion_id], ymin=mins[metric_id], ymax=maxs[metric_id],
+                                                          color=self.colors[pid_in_bout][:-1], linestyle=":", linewidth=1)
+                        args_dict[metric_ax_name].axvline(x=bout_evasion_end_time[evasion_id], ymin=mins[metric_id], ymax=maxs[metric_id],
+                                                          color=self.colors[pid_in_bout][:-1], linestyle=":", linewidth=1)
                     args_dict[metric_ax_name].axvline(x=timestamps[t], ymin=mins[metric_id], ymax=maxs[metric_id])
                     args_dict[metric_ax_name].set_ylim(bottom=mins[metric_id], top=maxs[metric_id])
                     if metric_ax_name != 'ax_polarisation':
@@ -733,36 +741,38 @@ class RoundPlotter:
                 args_dict['ax_bout_info'].text(x=(timestamps[0] + timestamps[-1])/2, y=8*1.05,
                                                s=f"Speed spike present: {speed_spike_present}")
 
-            if bout_evasion_start_time >= 0:
+            if np.all(np.array(bout_evasion_start_time) >= 0):
                 if color_agents_by_rel_pos:
-                    if (rel_pos_at_evasion_start and t >= bout_evasion_start_id) or (not rel_pos_at_evasion_start and t >= bout_evasion_start_id - self.round.rel_pos_steps_back[pid_in_bout][bout_idx]):
+                    evasion_id = np.argmin([min([np.abs(bout_evasion_end_id[eid] - t), np.abs(bout_evasion_start_id[eid] - t)]) for eid in range(len(bout_evasion_end_id))])
+                    if (rel_pos_at_evasion_start and t >= bout_evasion_start_id[evasion_id]) or (not rel_pos_at_evasion_start and t >= bout_evasion_start_id[evasion_id] - self.round.rel_pos_steps_back[pid_in_bout][bout_idx][evasion_id]):
                             for aid in range(self.round.n_agents):
-                                if bout_agents_rel_pos[aid] == 3:
+                                if bout_agents_rel_pos[evasion_id][aid] == 3:
                                     c = 'yellow'
-                                elif bout_agents_rel_pos[aid] == 2:
+                                elif bout_agents_rel_pos[evasion_id][aid] == 2:
                                     c = 'orange'
-                                elif bout_agents_rel_pos[aid] == 1:
+                                elif bout_agents_rel_pos[evasion_id][aid] == 1:
                                     c = 'black'
                                 else:
                                     c = 'blue'
                                 args_dict['ax'].scatter(*agents_data[aid][t], s=25, c=c)
 
-                args_dict['ax_bout_info'].axvline(x=bout_evasion_start_time, ymin=0, ymax=np.max(pred_speed),
-                                                  color=self.colors[pid_in_bout][:-1], linestyle=":", linewidth=1)
-                args_dict['ax_bout_info'].axvline(x=bout_evasion_end_time, ymin=0, ymax=np.max(pred_speed),
-                                                  color=self.colors[pid_in_bout][:-1], linestyle=":", linewidth=1)
+                for evasion_id in range(len(bout_evasion_start_id)):
+                    args_dict['ax_bout_info'].axvline(x=bout_evasion_start_time[evasion_id], ymin=0, ymax=np.max(pred_speed),
+                                                      color=self.colors[pid_in_bout][:-1], linestyle=":", linewidth=1)
+                    args_dict['ax_bout_info'].axvline(x=bout_evasion_end_time[evasion_id], ymin=0, ymax=np.max(pred_speed),
+                                                      color=self.colors[pid_in_bout][:-1], linestyle=":", linewidth=1)
                 fontsize = "x-small"
 
                 args_dict['ax_bout_info'].text(x=timestamps[0]+0.05, y=8*1.05,
-                                               s=f"Circularity metric: {bout_evasion_circularity:.3f}", fontsize=fontsize)
+                                               s=f"Circularity metric: {[round(c, 3) for c in bout_evasion_circularity]}", fontsize=fontsize)
                 args_dict['ax_bout_info'].text(x=timestamps[0]+0.05, y=8,
-                                               s=f"M Convexity metric: {bout_evasion_convexity_m:.3f}", fontsize=fontsize)
+                                               s=f"M Convexity metric: {[round(c, 3) for c in bout_evasion_convexity_m]}", fontsize=fontsize)
                 args_dict['ax_bout_info'].text(x=timestamps[0]+0.05, y=8*0.95,
-                                               s=f"E Convexity metric: {bout_evasion_convexity_e:.3f}", fontsize=fontsize)
+                                               s=f"E Convexity metric: {[round(c, 3) for c in bout_evasion_convexity_e]}", fontsize=fontsize)
                 args_dict['ax_bout_info'].text(x=timestamps[0]+0.05, y=8*0.9,
-                                               s=f"M Polarisation metric: {bout_evasion_polarisation_m:.3f}", fontsize=fontsize)
+                                               s=f"M Polarisation metric: {[float(round(p, 3)) for p in bout_evasion_polarisation_m]}", fontsize=fontsize)
                 args_dict['ax_bout_info'].text(x=timestamps[0]+0.05, y=8*0.85,
-                                               s=f"E Polarisation metric: {bout_evasion_polarisation_e:.3f}", fontsize=fontsize)
+                                               s=f"E Polarisation metric: {[float(round(p, 3)) for p in bout_evasion_polarisation_e]}", fontsize=fontsize)
 
                 if len(all_isolated_individuals) > 0:
                     for isolated_individual in all_isolated_individuals:
@@ -772,21 +782,27 @@ class RoundPlotter:
                     for isolated_individual in isolated_individuals:
                         args_dict['ax'].scatter(*agents_data[isolated_individual][t], s=80, facecolors='none', edgecolors='magenta')
 
-                if not with_metrics:
-                    self.update_trajectories(agents_data=[agents_data[aid][bout_evasion_start_id:bout_evasion_end_id] for aid in range(self.round.n_agents)],
-                                             preds_data=[preds_data[pid][bout_evasion_start_id:bout_evasion_end_id] for pid in range(self.round.n_preds)],
-                                             ax=args_dict['ax_evasion_trajectory'], t=len(timestamps[bout_evasion_start_id:bout_evasion_end_id]) - 1, z=timestamps[bout_evasion_start_id:bout_evasion_end_id][-1],
-                                             show_com=show_com, agent_com=agent_com[bout_evasion_start_id:bout_evasion_end_id], show_true_arena_border=show_true_arena_border,
-                                             show_pred_vel_vector=False, keep_pred_history=True, show_arena_borders=True, force_2d=force_2d,
-                                             keep_com_history=keep_com_history, keep_agent_history=True)
-                else:
-                    fontsize = "small"
-                    args_dict['ax_circularity'].plot([bout_evasion_start_time, bout_evasion_end_time], [circularity_lr_info[0], circularity_lr_info[1] * (bout_evasion_end_id - bout_evasion_start_id) + circularity_lr_info[0]])
-                    args_dict['ax_circularity'].text(x=(bout_evasion_end_time + bout_evasion_start_time) / 2, y=1.1,
-                                                     s=f"a={circularity_lr_info[1]:.4f}", fontsize=fontsize)
-                    args_dict['ax_polarisation'].plot([bout_evasion_start_time, bout_evasion_end_time], [polarisation_lr_info[0], polarisation_lr_info[1] * (bout_evasion_end_id - bout_evasion_start_id) + polarisation_lr_info[0]])
-                    args_dict['ax_polarisation'].text(x=(bout_evasion_end_time + bout_evasion_start_time) / 2, y=1.1,
-                                                      s=f"a={polarisation_lr_info[1]:.4f}", fontsize=fontsize)
+                for evasion_id in range(len(bout_evasion_start_id)):
+                    if not with_metrics:
+                        self.update_trajectories(agents_data=[agents_data[aid][bout_evasion_start_id[evasion_id]:bout_evasion_end_id[evasion_id]] for aid in range(self.round.n_agents)],
+                                                 preds_data=[preds_data[pid][bout_evasion_start_id[evasion_id]:bout_evasion_end_id[evasion_id]] for pid in range(self.round.n_preds)],
+                                                 ax=args_dict['ax_evasion_trajectory'], t=len(timestamps[bout_evasion_start_id[evasion_id]:bout_evasion_end_id[evasion_id]]) - 1, z=timestamps[bout_evasion_start_id[evasion_id]:bout_evasion_end_id[evasion_id]][-1],
+                                                 show_com=show_com, agent_com=agent_com[bout_evasion_start_id[evasion_id]:bout_evasion_end_id[evasion_id]], show_true_arena_border=show_true_arena_border,
+                                                 show_com_vel_vec=show_com_vel_vec, agent_com_vel=agent_com_vel,show_individual_agents=True,
+                                                 show_pred_vel_vector=False, keep_pred_history=True, show_arena_borders=True, force_2d=force_2d,
+                                                 keep_com_history=keep_com_history, keep_agent_history=True)
+                    else:
+                        fontsize = "small"
+                        args_dict['ax_circularity'].plot([bout_evasion_start_time[evasion_id], bout_evasion_end_time[evasion_id]],
+                                                         [circularity_lr_info[evasion_id][1] * (bout_evasion_start_time[evasion_id]) + circularity_lr_info[evasion_id][0],
+                                                          circularity_lr_info[evasion_id][1] * (bout_evasion_end_time[evasion_id]) + circularity_lr_info[evasion_id][0]], color='#1f77b4')
+                        args_dict['ax_circularity'].text(x=(bout_evasion_end_time[evasion_id] + bout_evasion_start_time[evasion_id]) / 2, y=1.1,
+                                                         s=f"a={circularity_lr_info[evasion_id][1]:.4f}", fontsize=fontsize)
+                        args_dict['ax_polarisation'].plot([bout_evasion_start_time[evasion_id], bout_evasion_end_time[evasion_id]],
+                                                          [polarisation_lr_info[evasion_id][1] * (bout_evasion_start_time[evasion_id]) + polarisation_lr_info[evasion_id][0],
+                                                           polarisation_lr_info[evasion_id][1] * (bout_evasion_end_time[evasion_id]) + polarisation_lr_info[evasion_id][0]], color='#1f77b4')
+                        args_dict['ax_polarisation'].text(x=(bout_evasion_end_time[evasion_id] + bout_evasion_start_time[evasion_id]) / 2, y=1.1,
+                                                          s=f"a={polarisation_lr_info[evasion_id][1]:.4f}", fontsize=fontsize)
 
             # add time bar
             args_dict['ax_bout_info'].axvline(x=timestamps[t], ymin=0, ymax=np.max(pred_speed))
@@ -836,7 +852,7 @@ class RoundPlotter:
         isolated_individuals = self.round.preds_isolated_individuals
         if color_agents_by_rel_pos:
             agents_rel_pos = self.round.preds_agents_rel_pos
-            bout_agents_rel_pos = agents_rel_pos[pid_in_bout][bout_idx][0 if rel_pos_at_evasion_start else 1]
+            bout_agents_rel_pos = [agents_rel_pos[pid_in_bout][bout_idx][evasion_id][0 if rel_pos_at_evasion_start else 1] for evasion_id in range(len(agents_rel_pos[pid_in_bout][bout_idx]))]
         bout_isolated_individuals = isolated_individuals[pid_in_bout][bout_idx]
         all_isolated_individuals = np.unique(flatten(bout_isolated_individuals))
 
