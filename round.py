@@ -309,10 +309,16 @@ class Round:
 
         return pred_dist_to_center
 
-    def compute_predator_attack_angle(self, smooth: bool = False, smoothing_args: Dict = None) -> List[NDArray[float]]:
-        preds_attack_angles = [compute_angle(self.agent_com[:-1], pred_data_arr[:-1], pred_data_arr[1]) for pred_data_arr in self.pred_data_arrs]
+    def compute_predator_attack_angle(self, smooth: bool = False, smoothing_args: Dict = None,
+                                      vanish_at_0_pred_vel: bool = True) -> List[NDArray[float]]:
+        preds_attack_angles = [compute_angle(pred_data_arr[1:], self.agent_com[:-1], self.agent_com[1:]) for pred_data_arr in self.pred_data_arrs]
+        if vanish_at_0_pred_vel:
+            for pid in range(self.n_preds):
+                preds_attack_angles[pid][:-1][np.all(self.pred_data_arrs[pid][1:] == self.pred_data_arrs[pid][:-1],axis=1)] = np.nan
+
         if smooth:
             preds_attack_angles = smooth_metric(data_arrs=preds_attack_angles, smoothing_args=smoothing_args)
+
 
         return [np.insert(pred_attack_angles, len(pred_attack_angles), [0., ]) for pred_attack_angles in preds_attack_angles]
 
