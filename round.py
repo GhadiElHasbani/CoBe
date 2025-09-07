@@ -708,17 +708,22 @@ class Round:
     def compute_bout_evasion_straightness_metric(self, margin: int = 0, during_evasion: bool = True) -> List[NDArray[float]]:
         preds_bout_straightness_metric = []
         for pid in range(self.n_preds):
-            bout_straightness_metric = np.full(len(self.pred_bout_bounds_filtered[pid]), -1.)
+            bout_straightness_metric = np.full(len(self.pred_bout_bounds_filtered[pid]), -1.).tolist()
             for bout_id in range(len(self.pred_bout_bounds_filtered[pid])):
                 bout_start, bout_end = self.pred_bout_bounds_filtered[pid][bout_id]
+                bout_idx = self.pred_bout_ids_filtered[pid][bout_id]
                 if during_evasion:
-                    if self.bout_evasion_start_ids[pid][bout_id] >= 0:
-                        evasion_start, evasion_end = self.bout_evasion_start_ids[pid][bout_id], self.bout_evasion_end_ids[pid][bout_id]
-                        evasion_positions = self.pred_data_arrs[pid][max([0, bout_start + evasion_start-margin]):min([bout_start + evasion_end+margin, len(self.pred_data_arrs[pid])])]
-
-                        distance_traveled = compute_distance_traveled(evasion_positions)
-                        displacement = euclidean_distance(evasion_positions[0], evasion_positions[-1])
-                        bout_straightness_metric[bout_id] = displacement/distance_traveled
+                    if np.all(np.array(self.bout_evasion_start_ids[pid][bout_id]) >= 0):
+                        evasion_starts, evasion_ends = self.bout_evasion_start_ids[pid][bout_id], self.bout_evasion_end_ids[pid][bout_id]
+                        evasion_straightness_metrics = []
+                        for evasion_id in range(len(evasion_starts)):
+                            evasion_start = evasion_starts[evasion_id]
+                            evasion_end = evasion_ends[evasion_id]
+                            evasion_positions = self.pred_data_arrs[pid][max([0, bout_start + evasion_start-margin]):min([bout_start + evasion_end+margin, len(self.pred_data_arrs[pid])])]
+                            distance_traveled = compute_distance_traveled(evasion_positions)
+                            displacement = euclidean_distance(evasion_positions[0], evasion_positions[-1])
+                            evasion_straightness_metrics.append(displacement/distance_traveled)
+                        bout_straightness_metric[bout_id] = evasion_straightness_metrics
                 else:
                     bout_positions = self.pred_data_arrs[pid][bout_start:bout_end]
 
@@ -730,7 +735,7 @@ class Round:
 
         return preds_bout_straightness_metric
 
-    def compute_bout_evasion_fountain_metric(self, margin: int = 0, method: str = "distance", n_closest_agents: int = 10) -> List[NDArray[float]]:
+    def compute_bout_evasion_fountain_metric(self, margin: int = 0, method: str = "distance", n_closest_agents: int = 10) -> List[NDArray[float]]: #depricated
         agents_vel = self.compute_agent_velocity()
         preds_vel = self.compute_predator_velocity()
         preds_dist_to_agents = self.compute_predator_distance_to_agents()
@@ -776,28 +781,33 @@ class Round:
         self.preds_convex_hull_points = []
         self.preds_bounding_circles = []
         for pid in range(self.n_preds):
-            bout_evasion_circularity_metric = np.full(len(self.pred_bout_bounds_filtered[pid]), -1.) if not all_timepoints else []
+            bout_evasion_circularity_metric = np.full(len(self.pred_bout_bounds_filtered[pid]), -1.).tolist() if not all_timepoints else []
             lr_info = []
             convex_hulls = []
             convex_hull_points = []
             bounding_circles = []
             for bout_id in range(len(self.pred_bout_bounds_filtered[pid])):
-                if all_timepoints or self.bout_evasion_start_ids[pid][bout_id] >= 0:
+                if all_timepoints or np.all(np.array(self.bout_evasion_start_ids[pid][bout_id]) >= 0):
                     bout_start, bout_end = self.pred_bout_bounds_filtered[pid][bout_id]
-                    evasion_start = bout_start + self.bout_evasion_start_ids[pid][bout_id]
-                    evasion_end = bout_start + self.bout_evasion_end_ids[pid][bout_id]
-
+                    evasion_starts = bout_start + self.bout_evasion_start_ids[pid][bout_id]
+                    evasion_ends = bout_start + self.bout_evasion_end_ids[pid][bout_id]
                     agents_evasion_positions = turn_list_of_2d_arrays_into_3d_array(transpose_list_of_arrays([self.agent_data_arrs[aid][bout_start:bout_end] for aid in range(self.n_agents)]))
 
                     if all_timepoints:
                         ids = range(agents_evasion_positions.shape[0])
                     else:
-                        pred_dist_to_agent_com = preds_dist_to_agent_com[pid][evasion_start:evasion_end]
-
-                        min_pred_dist_to_com_idx = np.argmin(pred_dist_to_agent_com) + self.bout_evasion_start_ids[pid][bout_id]
-                        ids = [min_pred_dist_to_com_idx]
+                        ids = []
+                        for evasion_id in range(len(evasion_starts)):
+                            evasion_start = evasion_starts[evasion_id]
+                            evasion_end = evasion_ends[evasion_id]
+                            pred_dist_to_agent_com = preds_dist_to_agent_com[pid][evasion_start:evasion_end]
+                            min_pred_dist_to_com_idx = np.argmin(pred_dist_to_agent_com) + (evasion_start - bout_start)
+                            ids.append(min_pred_dist_to_com_idx)
 
                     bout_evasion_circularity_timepoints = []
+                    evasion_bounding_circles = []
+                    evasion_convex_hulls = []
+                    evasion_convex_hull_points = []
                     for id in ids:
                         agent_pos_at_min_pred_dist_to_com = agents_evasion_positions[id]
 
@@ -809,27 +819,36 @@ class Round:
                         circularity = convexhull_polygon.area / min_bounding_circle.area
 
                         if not all_timepoints:
-                            bout_evasion_circularity_metric[bout_id] = circularity
-                            bounding_circles.append(min_bounding_circle.exterior.coords)
-                            convex_hulls.append(convexhull)
-                            convex_hull_points.append(agent_pos_at_min_pred_dist_to_com)
-                        else:
-                            bout_evasion_circularity_timepoints.append(circularity)
+                            evasion_bounding_circles.append(min_bounding_circle.exterior.coords)
+                            evasion_convex_hulls.append(convexhull)
+                            evasion_convex_hull_points.append(agent_pos_at_min_pred_dist_to_com)
+                        bout_evasion_circularity_timepoints.append(circularity)
+                    if not all_timepoints:
+                        bout_evasion_circularity_metric[bout_id] = bout_evasion_circularity_timepoints
+                        bounding_circles.append(evasion_bounding_circles)
+                        convex_hulls.append(evasion_convex_hulls)
+                        convex_hull_points.append(evasion_convex_hull_points)
 
                     if all_timepoints:
                         bout_evasion_circularity_timepoints = np.array(bout_evasion_circularity_timepoints)
                         if smooth:
                             bout_evasion_circularity_timepoints = smooth_metric([bout_evasion_circularity_timepoints], smoothing_args)[0]
 
-                        if fit and self.bout_evasion_start_ids[pid][bout_id] >= 0:
-                            circularity_to_fit = bout_evasion_circularity_timepoints[self.bout_evasion_start_ids[pid][bout_id]:self.bout_evasion_end_ids[pid][bout_id]]
-                            if fit_for != "all":
-                                if fit_windows is None:
-                                    circularity_to_fit = circularity_to_fit[:np.argmax(circularity_to_fit) + 1]
-                                else:
-                                    circularity_to_fit = circularity_to_fit[:fit_windows[pid][bout_id] + 1]
+                        if fit and np.all(np.array(self.bout_evasion_start_ids[pid][bout_id]) >= 0):
+                            evasion_lr_info = []
+                            for evasion_id in range(len(self.bout_evasion_start_ids[pid][bout_id])):
+                                circularity_to_fit = bout_evasion_circularity_timepoints[self.bout_evasion_start_ids[pid][bout_id][evasion_id]:self.bout_evasion_end_ids[pid][bout_id][evasion_id]]
+                                timestamps_to_fit = self.timestamps[bout_start:bout_end][self.bout_evasion_start_ids[pid][bout_id][evasion_id]:self.bout_evasion_end_ids[pid][bout_id][evasion_id]]
+                                if fit_for != "all":
+                                    if fit_windows is None:
+                                        circularity_to_fit = circularity_to_fit[:np.argmax(circularity_to_fit) + 1]
+                                        timestamps_to_fit = timestamps_to_fit[:np.argmax(circularity_to_fit) + 1]
+                                    else:
+                                        circularity_to_fit = circularity_to_fit[:fit_windows[pid][bout_id][evasion_id] + 1]
+                                        timestamps_to_fit = timestamps_to_fit[:fit_windows[pid][bout_id][evasion_id] + 1]
 
-                            lr_info.append(fit_lr_to_timeseries(circularity_to_fit))
+                                evasion_lr_info.append(fit_lr_to_timeseries(timestamps_to_fit, circularity_to_fit))
+                            lr_info.append(evasion_lr_info)
                         else:
                             lr_info.append(None)
                         bout_evasion_circularity_metric.append(bout_evasion_circularity_timepoints)
@@ -850,50 +869,53 @@ class Round:
     def compute_bout_evasion_convexity(self, compute_at: str = "end") -> Union[List[NDArray[float]], List[List[NDArray[float]]]]:
         preds_bout_evasion_convexity_metric = []
         for pid in range(self.n_preds):
-            bout_evasion_convexity_metric = np.full(len(self.pred_bout_bounds_filtered[pid]), -1.) if compute_at != "all" else []
+            bout_evasion_convexity_metric = np.full(len(self.pred_bout_bounds_filtered[pid]), -1.).tolist() if compute_at != "all" else []
             for bout_id in range(len(self.pred_bout_bounds_filtered[pid])):
-                if compute_at == "all" or self.bout_evasion_start_ids[pid][bout_id] >= 0:
+                if compute_at == "all" or np.all(np.array(self.bout_evasion_start_ids[pid][bout_id]) >= 0):
                     bout_start, bout_end = self.pred_bout_bounds_filtered[pid][bout_id]
 
                     if compute_at == "end":
-                        evasion_end = bout_start + self.bout_evasion_end_ids[pid][bout_id]
-                        agents_evasion_positions = [np.vstack([self.agent_data_arrs[aid][evasion_end] for aid in range(self.n_agents)])]
+                        agents_evasions_positions = []
+                        for evasion_end in bout_start + self.bout_evasion_end_ids[pid][bout_id]:
+                            agents_evasions_positions.append([np.vstack([self.agent_data_arrs[aid][evasion_end] for aid in range(self.n_agents)])])
                     elif compute_at == "middle":
-                        evasion_middle = int(bout_start + (self.bout_evasion_start_ids[pid][bout_id] + self.bout_evasion_end_ids[pid][bout_id]) / 2)
-                        agents_evasion_positions = [np.vstack([self.agent_data_arrs[aid][evasion_middle] for aid in range(self.n_agents)])]
+                        agents_evasions_positions = []
+                        for evasion_id in range(len(self.bout_evasion_start_ids[pid][bout_id])):
+                            evasion_middle = int(bout_start + (self.bout_evasion_start_ids[pid][bout_id][evasion_id] + self.bout_evasion_end_ids[pid][bout_id][evasion_id]) / 2)
+                            agents_evasions_positions.append([np.vstack([self.agent_data_arrs[aid][evasion_middle] for aid in range(self.n_agents)])])
                     elif compute_at == "all":
-                        agents_evasion_positions = transpose_list_of_arrays([self.agent_data_arrs[aid][bout_start:bout_end] for aid in range(self.n_agents)])
+                        agents_evasions_positions = [transpose_list_of_arrays([self.agent_data_arrs[aid][bout_start:bout_end] for aid in range(self.n_agents)])]
                     else:
                         raise ValueError(f"Invalid compute_at value: {compute_at}")
 
                     bout_evasion_convexity_metric_timepoints = []
-                    for timepoint in agents_evasion_positions:
-                        shaper = alpha_shapes.Alpha_Shaper(timepoint)
-                        alpha_opt, alpha_shape = shaper.optimize()
+                    for agents_evasion_positions in agents_evasions_positions:
+                        for timepoint in agents_evasion_positions:
+                            shaper = alpha_shapes.Alpha_Shaper(timepoint)
+                            alpha_opt, alpha_shape = shaper.optimize()
 
-                        if "Multi" in str(type(alpha_shape.boundary)):
-                            alpha_coords = []
-                            for geom in alpha_shape.boundary.geoms:
-                                alpha_x, alpha_y = geom.coords.xy
-                                if not geom.is_closed:
+                            if "Multi" in str(type(alpha_shape.boundary)):
+                                alpha_coords = []
+                                for geom in alpha_shape.boundary.geoms:
+                                    alpha_x, alpha_y = geom.coords.xy
+                                    if not geom.is_closed:
+                                        alpha_x = np.array(list(alpha_x) + [alpha_x[0]])
+                                        alpha_y = np.array(list(alpha_y) + [alpha_y[0]])
+                                    alpha_coords.append(np.vstack([alpha_x, alpha_y]).T)
+                                alpha_coords = np.vstack(alpha_coords)
+                            else:
+                                alpha_x, alpha_y = alpha_shape.boundary.coords.xy
+                                if not alpha_shape.is_closed:
                                     alpha_x = np.array(list(alpha_x) + [alpha_x[0]])
                                     alpha_y = np.array(list(alpha_y) + [alpha_y[0]])
-                                alpha_coords.append(np.vstack([alpha_x, alpha_y]).T)
-                            alpha_coords = np.vstack(alpha_coords)
-                        else:
-                            alpha_x, alpha_y = alpha_shape.boundary.coords.xy
-                            if not alpha_shape.is_closed:
-                                alpha_x = np.array(list(alpha_x) + [alpha_x[0]])
-                                alpha_y = np.array(list(alpha_y) + [alpha_y[0]])
-                            alpha_coords = np.vstack([alpha_x, alpha_y]).T
+                                alpha_coords = np.vstack([alpha_x, alpha_y]).T
 
-                        convexhull = scipy.spatial.ConvexHull(alpha_coords)
-                        convexhull_coords = alpha_coords[convexhull.vertices]
-                        convexity = shapely.Polygon(convexhull_coords).length / shapely.Polygon(alpha_coords).length
-                        if compute_at != 'all':
-                            bout_evasion_convexity_metric[bout_id] = convexity
-                        else:
+                            convexhull = scipy.spatial.ConvexHull(alpha_coords)
+                            convexhull_coords = alpha_coords[convexhull.vertices]
+                            convexity = shapely.Polygon(convexhull_coords).length / shapely.Polygon(alpha_coords).length
                             bout_evasion_convexity_metric_timepoints.append(convexity)
+                        if compute_at != 'all':
+                            bout_evasion_convexity_metric[bout_id] = bout_evasion_convexity_metric_timepoints
                     if compute_at == "all":
                         bout_evasion_convexity_metric.append(np.array(bout_evasion_convexity_metric_timepoints))
 
@@ -910,32 +932,50 @@ class Round:
         preds_lr_info = []
         preds_lr_window_bounds = []
         for pid in range(self.n_preds):
-            bout_evasion_polarisation_metric = np.full(len(self.pred_bout_bounds_filtered[pid]), -1.) if compute_at != "all" else []
+            bout_evasion_polarisation_metric = np.full(len(self.pred_bout_bounds_filtered[pid]), -1.).tolist() if compute_at != "all" else []
             lr_info = []
             lr_window_bounds = []
             for bout_id in range(len(self.pred_bout_bounds_filtered[pid])):
-                if compute_at == "all" or self.bout_evasion_start_ids[pid][bout_id] >= 0:
+                if compute_at == "all" or np.all(np.array(self.bout_evasion_start_ids[pid][bout_id]) >= 0):
                     bout_start, bout_end = self.pred_bout_bounds_filtered[pid][bout_id]
 
                     if compute_at == "end":
-                        evasion_end = bout_start + self.bout_evasion_end_ids[pid][bout_id]
-                        polarisation = agents_polarisation[evasion_end]
+                        polarisation = []
+                        for evasion_end in bout_start + self.bout_evasion_end_ids[pid][bout_id]:
+                            polarisation.append(agents_polarisation[evasion_end])
                     elif compute_at == "middle":
-                        evasion_middle = int(bout_start + (self.bout_evasion_start_ids[pid][bout_id] + self.bout_evasion_end_ids[pid][bout_id]) / 2)
-                        polarisation = agents_polarisation[evasion_middle]
+                        polarisation = []
+                        for evasion_id in range(len(self.bout_evasion_start_ids[pid][bout_id])):
+                            evasion_middle = int(bout_start + (self.bout_evasion_start_ids[pid][bout_id][evasion_id] + self.bout_evasion_end_ids[pid][bout_id][evasion_id]) / 2)
+                            polarisation.append(agents_polarisation[evasion_middle])
                     elif compute_at == "all":
                         polarisation = agents_polarisation[bout_start:bout_end]
-                        if fit and self.bout_evasion_start_ids[pid][bout_id] >= 0:
-                            polarisation_to_fit = polarisation[self.bout_evasion_start_ids[pid][bout_id]:self.bout_evasion_end_ids[pid][bout_id]]
-                            if fit_for != "all":
-                                window_bound = np.argmin(polarisation_to_fit)
-                                if window_bound <= 2:
-                                    window_bound = len(polarisation_to_fit) - 1
-                                polarisation_to_fit = polarisation_to_fit[:window_bound + 1]
-                                lr_window_bounds.append(window_bound)
-                            else:
-                                lr_window_bounds.append(len(polarisation_to_fit))
-                            lr_info.append(fit_lr_to_timeseries(polarisation_to_fit))
+                        if fit and np.all(np.array(self.bout_evasion_start_ids[pid][bout_id]) >= 0):
+                            evasion_lr_window_bounds = []
+                            evasion_lr_info = []
+                            for evasion_id in range(len(self.bout_evasion_start_ids[pid][bout_id])):
+                                polarisation_to_fit = polarisation[self.bout_evasion_start_ids[pid][bout_id][evasion_id]:self.bout_evasion_end_ids[pid][bout_id][evasion_id]]
+                                timestamps_to_fit = self.timestamps[bout_start:bout_end][self.bout_evasion_start_ids[pid][bout_id][evasion_id]:self.bout_evasion_end_ids[pid][bout_id][evasion_id]]
+                                if fit_for != "all":
+                                    #window_bound = np.argmin(polarisation_to_fit[1:]) + 1
+                                    #if window_bound <= 2:
+                                    #    window_bound = len(polarisation_to_fit) - 1
+                                    K = 4
+                                    possible_bounds = np.argsort(polarisation_to_fit)[:K]
+                                    possible_bounds = possible_bounds[possible_bounds > 2]
+                                    if len(possible_bounds) > 0:
+                                        window_bound = possible_bounds[0]
+                                    else:
+                                        window_bound = np.max(np.argsort(polarisation_to_fit)[:K])
+
+                                    polarisation_to_fit = polarisation_to_fit[:window_bound + 1]
+                                    timestamps_to_fit = timestamps_to_fit[:window_bound + 1]
+                                    evasion_lr_window_bounds.append(window_bound)
+                                else:
+                                    evasion_lr_window_bounds.append(len(polarisation_to_fit))
+                                evasion_lr_info.append(fit_lr_to_timeseries(timestamps_to_fit, polarisation_to_fit))
+                            lr_window_bounds.append(evasion_lr_window_bounds)
+                            lr_info.append(evasion_lr_info)
                         else:
                             lr_info.append(None)
                             lr_window_bounds.append(-1)
@@ -983,43 +1023,48 @@ class Round:
             self.rel_pos_steps_back.append([])
             for bout_id in range(len(self.pred_bout_bounds_filtered[pid])):
                 bout_start, bout_end = self.pred_bout_bounds_filtered[pid][bout_id]
-                evasion_start = bout_start + self.bout_evasion_start_ids[pid][bout_id] if self.bout_evasion_start_ids[pid][bout_id] is not None else bout_start
+                evasion_agents_rel_pos = []
+                evasion_rel_pos_steps_back = []
+                for evasion_id in range(len(self.bout_evasion_start_ids[pid][bout_id])):
+                    evasion_start = bout_start + self.bout_evasion_start_ids[pid][bout_id][evasion_id] if self.bout_evasion_start_ids[pid][bout_id][evasion_id] is not None else bout_start
 
-                bout_agents_rel_pos = []
-                steps_back = int(self.avg_fs/2)
-                self.rel_pos_steps_back[pid].append(min([steps_back, evasion_start - bout_start]))
-                for tid in [evasion_start, evasion_start - self.rel_pos_steps_back[pid][bout_id]]:
+                    bout_agents_rel_pos = []
+                    steps_back = int(self.avg_fs/2)
+                    evasion_rel_pos_steps_back.append(min([steps_back, evasion_start - bout_start]))
+                    for tid in [evasion_start, evasion_start - evasion_rel_pos_steps_back[-1]]:
 
-                    com_pos = self.agent_com[tid]
-                    com_vel_vec = com_vels[tid] - com_pos
+                        com_pos = self.agent_com[tid]
+                        com_vel_vec = com_vels[tid] - com_pos
 
-                    dd = map(lambda x: np.linalg.norm(x), transpose_list_of_arrays(self.agent_data_arrs)[tid] - com_pos.reshape((1, -1)))
-                    max_dd = np.max(list(dd))
+                        dd = map(lambda x: np.linalg.norm(x), transpose_list_of_arrays(self.agent_data_arrs)[tid] - com_pos.reshape((1, -1)))
+                        max_dd = np.max(list(dd))
 
-                    rel_pos_to_com = []
-                    for aid in range(self.n_agents):
-                        agent_pos_rel_to_com = self.agents_data[aid][tid] - com_pos
-                        rel_pos_to_com.append(np.dot(com_vel_vec, agent_pos_rel_to_com) / (np.linalg.norm(com_pos) * np.linalg.norm(agent_pos_rel_to_com)))
+                        rel_pos_to_com = []
+                        for aid in range(self.n_agents):
+                            agent_pos_rel_to_com = self.agents_data[aid][tid] - com_pos
+                            rel_pos_to_com.append(np.dot(com_vel_vec, agent_pos_rel_to_com) / (np.linalg.norm(com_pos) * np.linalg.norm(agent_pos_rel_to_com)))
 
-                    ######### school division by bulk and edges #######################
-                    rel_pos_to_school = []
-                    for aid in range(self.n_agents):
-                        a = self.agents_data[aid][tid]
-                        rel_pos_to_school.append(int(sum((a - com_pos) * (a - com_pos)) < (max_dd / 3) * (max_dd / 3)))  # if true(1)-inside, false(0)-on the edges
+                        ######### school division by bulk and edges #######################
+                        rel_pos_to_school = []
+                        for aid in range(self.n_agents):
+                            a = self.agents_data[aid][tid]
+                            rel_pos_to_school.append(int(sum((a - com_pos) * (a - com_pos)) < (max_dd / 3) * (max_dd / 3)))  # if true(1)-inside, false(0)-on the edges
 
-                    edges_all = np.array(rel_pos_to_school) == 0
-                    edges_front = np.logical_and(np.array(rel_pos_to_com) > 0.5, np.array(rel_pos_to_school) == 0)
-                    edges_back = np.logical_and(np.array(rel_pos_to_com) < -0.5, np.array(rel_pos_to_school) == 0)
-                    edges_side = np.logical_and(np.logical_and(edges_all, np.logical_not(edges_back)), np.logical_not(edges_front))
-                    bulk = np.array(rel_pos_to_school) == 1
+                        edges_all = np.array(rel_pos_to_school) == 0
+                        edges_front = np.logical_and(np.array(rel_pos_to_com) > 0.5, np.array(rel_pos_to_school) == 0)
+                        edges_back = np.logical_and(np.array(rel_pos_to_com) < -0.5, np.array(rel_pos_to_school) == 0)
+                        edges_side = np.logical_and(np.logical_and(edges_all, np.logical_not(edges_back)), np.logical_not(edges_front))
+                        bulk = np.array(rel_pos_to_school) == 1
 
-                    rel_pos = np.ones_like(rel_pos_to_com).astype(int)
-                    rel_pos[edges_back] = 0
-                    rel_pos[edges_side] = 2
-                    rel_pos[bulk] = 3
+                        rel_pos = np.ones_like(rel_pos_to_com).astype(int)
+                        rel_pos[edges_back] = 0
+                        rel_pos[edges_side] = 2
+                        rel_pos[bulk] = 3
 
-                    bout_agents_rel_pos.append(rel_pos.tolist())
-                agents_rel_pos.append(bout_agents_rel_pos)
+                        bout_agents_rel_pos.append(rel_pos.tolist())
+                    evasion_agents_rel_pos.append(bout_agents_rel_pos)
+                agents_rel_pos.append(evasion_agents_rel_pos)
+                self.rel_pos_steps_back[pid].append(evasion_rel_pos_steps_back)
             preds_agents_rel_pos.append(agents_rel_pos)
 
         self.preds_agents_rel_pos = preds_agents_rel_pos
@@ -1032,19 +1077,22 @@ class Round:
             r_prey = [self.agent_data_arrs[aid] - self.pred_data_arrs[pid] for aid in range(self.n_agents)]
             agents_rel_pos = []
             for bout_id in range(len(self.pred_bout_bounds_filtered[pid])):
-                if self.bout_evasion_start_ids[pid][bout_id] >= 0:
+                if np.all(np.array(self.bout_evasion_start_ids[pid][bout_id]) >= 0):
                     bout_start, bout_end = self.pred_bout_bounds_filtered[pid][bout_id]
-                    evasion_start = bout_start + self.bout_evasion_start_ids[pid][bout_id]
-                    evasion_end = bout_start + self.bout_evasion_end_ids[pid][bout_id]
-                    bout_agents_rel_pos = []
-                    for aid in range(self.n_agents):
-                        bout_agent_rel_pos = []
-                        for tid in range(evasion_end - evasion_start):
-                            bout_agent_rel_pos.append(np.dot(r_prey[aid][evasion_start:evasion_end][tid], v_pred[pid][evasion_start:evasion_end][tid].T) / (np.linalg.norm(r_prey[aid][evasion_start:evasion_end][tid]) * np.linalg.norm(v_pred[pid][evasion_start:evasion_end][tid])))
-                        bout_agents_rel_pos.append(np.array(bout_agent_rel_pos))
+                    evasion_agents_rel_pos = []
+                    for evasion_id in range(len(self.bout_evasion_start_ids[pid][bout_id])):
+                        evasion_start = bout_start + self.bout_evasion_start_ids[pid][bout_id][evasion_id]
+                        evasion_end = bout_start + self.bout_evasion_end_ids[pid][bout_id][evasion_id]
+                        bout_agents_rel_pos = []
+                        for aid in range(self.n_agents):
+                            bout_agent_rel_pos = []
+                            for tid in range(evasion_end - evasion_start):
+                                bout_agent_rel_pos.append(np.dot(r_prey[aid][evasion_start:evasion_end][tid], v_pred[pid][evasion_start:evasion_end][tid].T) / (np.linalg.norm(r_prey[aid][evasion_start:evasion_end][tid]) * np.linalg.norm(v_pred[pid][evasion_start:evasion_end][tid])))
+                            bout_agents_rel_pos.append(np.array(bout_agent_rel_pos))
+                        evasion_agents_rel_pos.append(bout_agents_rel_pos)
                 else:
-                    bout_agents_rel_pos = None
-                agents_rel_pos.append(bout_agents_rel_pos)
+                    evasion_agents_rel_pos = None
+                agents_rel_pos.append(evasion_agents_rel_pos)
             preds_agents_rel_pos.append(agents_rel_pos)
 
         return preds_agents_rel_pos
