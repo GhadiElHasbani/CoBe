@@ -1,11 +1,15 @@
 from typing import List, Tuple, Callable, Iterable, Dict, Any
 import numpy as np
-import pandas
+import sklearn
 from numpy._typing import ArrayLike
 from numpy.typing import NDArray
 from shapely.geometry import Polygon, Point
 from scipy.signal import butter, lfilter
 import os
+
+
+def flatten(xss):
+    return [x for xs in xss for x in xs]
 
 
 def convert_list_of_tuples_to_array(list_of_tuples: List[Tuple]) -> NDArray:
@@ -73,7 +77,7 @@ def smooth_metric(data_arrs: List[NDArray[float]],
     if smoothing_args is None:
         smoothing_args = {'smoothing_method': 'window',
                           'kernel': lambda z: 1,
-                          'window_size': 40}
+                          'window_size': 10}
 
     data_arrs_smooth = [smooth_array(ts=data_arr, **smoothing_args) for data_arr in data_arrs]
 
@@ -188,6 +192,15 @@ def get_perpendicular_vector(a: NDArray) -> NDArray:
 
 def compute_distance_traveled(arr: NDArray) -> float:
     return np.sum(np.sqrt(np.sum(np.diff(arr, axis=0)**2, axis=1)))
+
+
+def fit_lr_to_timeseries(timestamps: NDArray, arr: NDArray) -> List:
+    timestamps = timestamps.reshape(-1, 1)
+    arr = arr[~np.isnan(arr)]
+    lr = sklearn.linear_model.LinearRegression()
+    lr.fit(timestamps, arr)
+    r2 = sklearn.metrics.r2_score(arr, lr.predict(timestamps))
+    return [lr.intercept_, lr.coef_[0], r2]
 
 
 def find_sequential_subarrays(arr):
