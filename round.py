@@ -255,7 +255,7 @@ class Round:
 
     def compute_predator_speed(self, smooth: bool = False, smoothing_args: Dict = None) -> List[NDArray[float]]:
         preds_speed = self.compute_speed(self.pred_data_arrs)
-        if smooth and smoothing_args is not None:
+        if smooth:
             preds_speed = smooth_metric(data_arrs=preds_speed, smoothing_args=smoothing_args)
 
         return preds_speed
