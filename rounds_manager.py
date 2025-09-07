@@ -19,11 +19,15 @@ class RoundsManager:
                         exp_plotter_args: Dict[str, Any],
                         mark_speed_spike: bool = False,
                         speed_spike_threshold: float = 10.,
-                        with_csv: bool = True, with_plots: bool = True, with_hdf5: bool = False):
+                        with_csv: bool = True, with_plots: bool = True, with_hdf5: bool = False,
+                        specific_experiment: List[str] = None, specific_round: List[int] = None, specific_bout: List[str] = None):
         if not os.path.exists(self.output_path):
             os.makedirs(self.output_path)
 
         experiment_ids = next(os.walk(self.input_path))[1]
+        if specific_experiment is not None:
+            experiment_ids = np.array(experiment_ids)[[experiment_id in specific_experiment for experiment_id in experiment_ids]]
+
         for experiment_id in experiment_ids:
             exp_output_path = f"{self.output_path}/{experiment_id}"
             if not os.path.exists(exp_output_path) and (with_csv or with_plots):
@@ -35,6 +39,9 @@ class RoundsManager:
                 round_type_ids = [3, 4, 5]
             else:
                 round_type_ids = [0, 1, 2]
+
+            if specific_round is not None:
+                round_type_ids = np.array(round_type_ids)[[round_type_id in specific_round for round_type_id in round_type_ids]]
 
             self.experiment_ids[experiment_id] = round_type_ids
 
@@ -57,11 +64,13 @@ class RoundsManager:
                 if round_type_id == 5 and not os.path.exists(file_path):
                     pass
                 else:
-                    exp = Round(file_path, n_preds=2 if round_type_id == 2 else 1, **exp_args, suffix=self.round_types[round_type_id][1:] if round_type_id > 2 else None)
+                    exp = Round(file_path, n_preds=2 if round_type_id == 2 else 1, **exp_args,
+                                suffix=self.round_types[round_type_id][1:] if round_type_id > 2 else None,
+                                round_id=self.round_types[round_type_id] if round_type_id != 2 else "SH")
 
                     exp.write_bout_info(output_path=round_output_path, exp_plotter_args=exp_plotter_args,
                                         mark_speed_spike=mark_speed_spike, speed_spike_threshold=speed_spike_threshold,
-                                        with_csv=with_csv, with_plots=with_plots, with_hdf5=with_hdf5)
+                                        with_csv=with_csv, with_plots=with_plots, with_hdf5=with_hdf5, specific_bout=specific_bout)
 
     def write_round_info(self,
                          exp_args: Dict[str, Any],

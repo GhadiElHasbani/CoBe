@@ -11,4 +11,9 @@ exp_args = {'center': (0, 0),
 
 exp_plotter_args = {'mac': True}
 
-rm.write_bout_info(exp_args=exp_args, exp_plotter_args=exp_plotter_args)
+specific_rounds = {"P1": 0, "P2": 1, "SH": 2, "P1R1": 3, "P1R2": 4, "P1R3": 5}
+
+rm.write_bout_info(exp_args=exp_args, exp_plotter_args=exp_plotter_args,
+                   specific_experiment=["2868834012"],
+                   specific_round=[specific_rounds["P1R2"]],
+                   specific_bout=["15_1R2"])
