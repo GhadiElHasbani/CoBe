@@ -1203,8 +1203,7 @@ class Round:
 
                         output_hdf5.close()
 
-                    if with_csv:
-                        print(f"Writing bout {self.pred_bout_ids_filtered[pid_in_bout][bout_id]}...")
+                    if with_csv or with_plots:
                         bout_output_path = f"{output_path}/{self.pred_bout_ids_filtered[pid_in_bout][bout_id]}"
                         if not os.path.exists(bout_output_path):
                             os.makedirs(bout_output_path)
