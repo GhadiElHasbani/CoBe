@@ -1208,6 +1208,9 @@ class Round:
                         if not os.path.exists(bout_output_path):
                             os.makedirs(bout_output_path)
 
+                    if with_csv:
+                        print(f"Writing bout {self.pred_bout_ids_filtered[pid_in_bout][bout_id]}...")
+
                         # CSV file
                         output_csv = f"{bout_output_path}/{self.pred_bout_ids_filtered[pid_in_bout][bout_id]}.csv"
 
