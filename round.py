@@ -1006,13 +1006,14 @@ class Round:
         for pid in range(self.n_preds):
             isolated_individuals = []
             for bout_id in range(len(self.pred_bout_bounds_filtered[pid])):
+                bout_name = self.pred_bout_ids_filtered[pid][bout_id]
                 bout_start, bout_end = self.pred_bout_bounds_filtered[pid][bout_id]
                 bout_isolated_individuals = []
                 for tid in range(bout_start, bout_end):
                     data = agent_dist_to_nn[tid]
                     dbscan = sklearn.cluster.DBSCAN(eps=dbscan_eps)
                     outliers = dbscan.fit_predict(data)
-                    bout_isolated_individuals.append([outlier[0] for outlier in np.argwhere(outliers != 0)])
+                    bout_isolated_individuals.append([outlier[0] for outlier in np.argwhere(outliers == -1)])
                 isolated_individuals.append(bout_isolated_individuals)
             preds_isolated_individuals.append(isolated_individuals)
 
