@@ -676,7 +676,7 @@ class RoundPlotter:
                          show_pred_vel_vector: bool = True, mark_speed_spike: bool = False, speed_spike_threshold: float = 10.,
                          smooth_metrics: bool = True, smoothing_args: Dict = None, use_polarisation_fit_windows: bool = True, show_true_arena_border: bool = True,
                          save: bool = False, out_file_path: str = "bout.mp4", show: bool = True, color_agents_by_rel_pos: bool = True,
-                         rel_pos_at_evasion_start: bool = False, show_com_vel_vec: bool = True):
+                         rel_pos_at_evasion_start: bool = False, show_com_vel_vec: bool = True, add_shaded_margin_area: bool = True):
 
         def update(t: int, args_dict: Dict) -> Dict:
 
@@ -827,6 +827,15 @@ class RoundPlotter:
                                      keep_pred_history=False, agent_color="grey",
                                      keep_com_history=keep_com_history, keep_agent_history=False,
                                      force_2d=force_2d, show_true_arena_border=True)
+
+
+            #shaded region after true bout end
+            if add_shaded_margin_area:
+                heights = np.array([1, 1, 1, 8*1.1, np.nanmax(pred_dist_to_com), np.nanmax(pred_attack_angle)])*2
+                for ax_id, ax in enumerate([args_dict['ax_circularity'], args_dict['ax_convexity'], args_dict['ax_polarisation'],
+                                            args_dict['ax_bout_info'], args_dict['ax_pred_dist_to_com'], args_dict['ax_pred_attack_angle']]):
+                    left = timestamps[-self.round.margin]
+                    ax.barh(0, width=self.round.timestamps[-1] - left, left=left, height=heights[ax_id], color='grey', alpha=0.3)
 
             return args_dict
 
