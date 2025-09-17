@@ -552,8 +552,8 @@ class Round:
                             if all_preys_in_front_prev and self.n_agents > n_preys_behind > 0 and tid != len(n_preys_behind_pred_bout) - 1:
                                 start_idx = max([0, tid - margin])
                                 #if i == 0 or timestamps_bout[start_idx] > self.bout_evasion_end_times[pid][-1]:
-                                self.bout_evasion_start_times[pid].append(timestamps_bout[start_idx])
-                                self.bout_evasion_start_ids[pid].append(start_idx)
+                                self.bout_evasion_start_times[pid].append([timestamps_bout[start_idx]])
+                                self.bout_evasion_start_ids[pid].append([start_idx])
                                 evasions_count += 1
                                 evasion_started = True
                                 all_preys_in_front_prev = False
@@ -570,8 +570,8 @@ class Round:
                             elif n_preys_behind == self.n_agents:
                                 if (not check_prey_on_both_sides) or (check_prey_on_both_sides and prey_behind_on_both_sides_during_evasion):
                                     end_idx = min([len(timestamps_bout) - 1, tid + margin])
-                                    self.bout_evasion_end_times[pid].append(timestamps_bout[end_idx])
-                                    self.bout_evasion_end_ids[pid].append(end_idx)
+                                    self.bout_evasion_end_times[pid].append([timestamps_bout[end_idx]])
+                                    self.bout_evasion_end_ids[pid].append([end_idx])
                                     evasion_ended = True
                                     break
 
@@ -589,13 +589,13 @@ class Round:
                         evasion_started = False
                     else:
                         end_idx = len(timestamps_bout) - 1
-                        self.bout_evasion_end_times[pid].append(timestamps_bout[end_idx])
-                        self.bout_evasion_end_ids[pid].append(end_idx)
+                        self.bout_evasion_end_times[pid].append([timestamps_bout[end_idx]])
+                        self.bout_evasion_end_ids[pid].append([end_idx])
                 if not evasion_started:
-                    self.bout_evasion_start_times[pid].append(-1)
-                    self.bout_evasion_start_ids[pid].append(-1)
-                    self.bout_evasion_end_times[pid].append(-1)
-                    self.bout_evasion_end_ids[pid].append(-1)
+                    self.bout_evasion_start_times[pid].append([-1])
+                    self.bout_evasion_start_ids[pid].append([-1])
+                    self.bout_evasion_end_times[pid].append([-1])
+                    self.bout_evasion_end_ids[pid].append([-1])
 
             print(f"--> {evasions_count} evasions detected for predator {pid + 1}")
 
