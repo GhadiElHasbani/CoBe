@@ -715,10 +715,10 @@ class RoundPlotter:
                 args_dict['ax_polarisation'].set_ylabel("Polarisation")
                 args_dict['ax_pred_dist_to_com'].set_ylabel("Distance to COM [m]")
                 for evasion_id in range(len(bout_evasion_start_id)):
-                    args_dict['ax_pred_dist_to_com'].text(x=bout_evasion_start_time[evasion_id], y=np.max(pred_dist_to_com)+0.2,
+                    args_dict['ax_pred_dist_to_com'].text(x=bout_evasion_start_time[evasion_id], y=np.nanmax(pred_dist_to_com)+0.2,
                                                           rotation=90, fontsize="x-small",
                                                           s=f"{round(bout_evasion_start_time[evasion_id], 2)}")
-                    args_dict['ax_pred_dist_to_com'].text(x=bout_evasion_end_time[evasion_id], y=np.max(pred_dist_to_com)+0.2,
+                    args_dict['ax_pred_dist_to_com'].text(x=bout_evasion_end_time[evasion_id], y=np.nanmax(pred_dist_to_com)+0.2,
                                                           rotation=90, fontsize="x-small",
                                                           s=f"{round(bout_evasion_end_time[evasion_id], 2)}")
                 args_dict['ax_pred_attack_angle'].set_ylabel("Predator Position Attack Angle [degrees]")
@@ -728,7 +728,7 @@ class RoundPlotter:
 
                 metrics = [circularity, convexity, polarisation, pred_dist_to_com, pred_attack_angle]
                 mins = [0, 0, 0, 0, 0]
-                maxs = [1, 1, 1, np.max(pred_dist_to_com), 180]
+                maxs = [1, 1, 1, np.nanmax(pred_dist_to_com), 180]
                 ax_circularity.plot(timestamps, circularity_unsmoothed, color=self.colors[pid_in_bout][:-1], alpha=0.6, linestyle='--')
                 ax_polarisation.plot(timestamps, polarisation_unsmoothed, color=self.colors[pid_in_bout][:-1], alpha=0.6, linestyle='--')
                 for metric_id, metric_ax_name in enumerate(['ax_circularity', 'ax_convexity', 'ax_polarisation', 'ax_pred_dist_to_com', 'ax_pred_attack_angle']):
@@ -763,9 +763,9 @@ class RoundPlotter:
                                 args_dict['ax'].scatter(*agents_data[aid][t], s=25, c=c)
 
                 for evasion_id in range(len(bout_evasion_start_id)):
-                    args_dict['ax_bout_info'].axvline(x=bout_evasion_start_time[evasion_id], ymin=0, ymax=np.max(pred_speed),
+                    args_dict['ax_bout_info'].axvline(x=bout_evasion_start_time[evasion_id], ymin=0, ymax=np.nanmax(pred_speed),
                                                       color=self.colors[pid_in_bout][:-1], linestyle=":", linewidth=1)
-                    args_dict['ax_bout_info'].axvline(x=bout_evasion_end_time[evasion_id], ymin=0, ymax=np.max(pred_speed),
+                    args_dict['ax_bout_info'].axvline(x=bout_evasion_end_time[evasion_id], ymin=0, ymax=np.nanmax(pred_speed),
                                                       color=self.colors[pid_in_bout][:-1], linestyle=":", linewidth=1)
                 fontsize = "x-small"
 
@@ -811,7 +811,7 @@ class RoundPlotter:
                                                           s=f"a={polarisation_lr_info[evasion_id][1]:.4f}", fontsize=fontsize)
 
             # add time bar
-            args_dict['ax_bout_info'].axvline(x=timestamps[t], ymin=0, ymax=np.max(pred_speed))
+            args_dict['ax_bout_info'].axvline(x=timestamps[t], ymin=0, ymax=np.nanmax(pred_speed))
             args_dict['ax_bout_info'].set_xlim([timestamps[0], timestamps[-1]])
             #add speed
             args_dict['ax_bout_info'].set_ylim([0, 8*1.1])
