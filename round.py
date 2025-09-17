@@ -694,6 +694,10 @@ class Round:
                         evs_start_arr = evs_start_arr[1:]
                         evs_end_arr = evs_end_arr[1:]
                 if len(evs_start_arr) > 0:
+                    evs_end_arr = evs_end_arr[evs_start_arr < bout_end - self.margin]
+                    evs_start_arr = evs_start_arr[evs_start_arr < bout_end - self.margin]
+
+                if len(evs_start_arr) > 0:
                     self.bout_evasion_start_ids[pid].append(evs_start_arr - bout_start)
                     self.bout_evasion_end_ids[pid].append(evs_end_arr - bout_start + 1)
                     self.bout_evasion_start_times[pid].append(timestamps_bout[evs_start_arr - bout_start])
