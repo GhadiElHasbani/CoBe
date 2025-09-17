@@ -61,10 +61,10 @@ def smooth_array(ts: NDArray[float],
                  bw_fstop: float = None
                  ) -> NDArray[float]:
     if smoothing_method == 'window':
-        print(f"smoothing with kernel {kernel}")
+        #print(f"smoothing with kernel {kernel}")
         smoothed_ts = kernel_smoother(ts, window_size, kernel)
     elif smoothing_method == 'butterworth':
-        print(f"smoothing {fs}Hz data with {bw_order}-order butterworth filter [{bw_fstart}:{bw_fstop}]Hz")
+        #print(f"smoothing {fs}Hz data with {bw_order}-order butterworth filter [{bw_fstart}:{bw_fstop}]Hz")
         smoothed_ts = butterworth_smoother(ts, fs, bw_fstart, bw_fstop, bw_order)
     else:
         raise ValueError(f"Smoothing method '{smoothing_method}' not supported. Choose one of {['window', 'butterworth']}")
