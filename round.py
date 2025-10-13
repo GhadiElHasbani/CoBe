@@ -536,10 +536,30 @@ class Round:
             [self.agent_com[pred_bout_bound_discarded[0]:pred_bout_bound_discarded[1]] for pred_bout_bound_discarded in
              pred_bout_bounds_discarded[i]]) if len(pred_bout_bounds_discarded[i]) > 0 else [] for i in range(len(pred_bout_bounds_discarded))]
 
+    def check_pred_in_school(self):
+        pred_in_school = [[] for _ in range(self.n_preds)]
 
         for pid in range(self.n_preds):
+            for bout_id in range(len(self.pred_bout_bounds_filtered[pid])):
+                bout_idx = self.pred_bout_ids_filtered[pid][bout_id]
+                bout_start, bout_end = self.pred_bout_bounds_filtered[pid][bout_id]
 
+                agents_positions = turn_list_of_2d_arrays_into_3d_array(transpose_list_of_arrays([self.agent_data_arrs[aid][bout_start:bout_end] for aid in range(self.n_agents)]))
 
+                pred_data_arrs = [np.copy(self.pred_data_arrs[pid]) for pid in range(self.n_preds)]
+                pred_data_arrs[pid][bout_end - (self.margin - self.margins[pid][bout_id][1]):bout_end] = pred_data_arrs[pid][bout_end - (self.margin - self.margins[pid][bout_id][1])]
+                pred_positions = pred_data_arrs[pid][bout_start:bout_end]
+
+                in_school = []
+                for id in range(agents_positions.shape[0]):
+                    convexhull = scipy.spatial.ConvexHull(agents_positions[id])
+                    convexhull_points = agents_positions[id][convexhull.vertices]
+                    convexhull_polygon = shapely.geometry.Polygon(convexhull_points)
+                    in_school.append(convexhull_polygon.contains(shapely.geometry.Point(*pred_positions[id])))
+
+                pred_in_school[pid].append(in_school)
+
+        return pred_in_school
 
     def compute_bout_evasion_bounds(self, prop_agents_behind: float = 0.95, min_length: int = 3):
         print("Computing bout evasion bounds")
@@ -549,6 +569,9 @@ class Round:
 
         self.bout_evasion_end_times = [[] for _ in range(self.n_preds)]
         self.bout_evasion_end_ids = [[] for _ in range(self.n_preds)]
+
+        pred_in_school = self.check_pred_in_school()
+
         for pid in range(self.n_preds):
             evasions_count = 0
             for i in range(len(self.pred_bout_bounds_filtered[pid])):
@@ -610,8 +633,14 @@ class Round:
                         # print(j)
                         j_start_arr.append(j)
 
-                    ######## check for continuity to eliminate edge-cases #######################
-                seq_arr = find_sequential_subarrays(j_start_arr)
+                ######## check for continuity to eliminate edge-cases #######################
+                seq_arr = find_sequential_subarrays(j_start_arr, min_length=min_length)
+                nonseq_arr = find_nonsequential_subarrays(j_start_arr, min_length=min_length)
+                if len(nonseq_arr) > 0:
+                    for seq in nonseq_arr:
+                        if seq[0] - bout_start < len(pred_in_school[pid][i]) and np.any(pred_in_school[pid][i][seq[0] - bout_start - 1: seq[0] - bout_start + 2]):
+                            seq_arr.append(seq)
+
                 evs_start_arr = []
                 evs_end_arr = []
                 for sl in range(len(seq_arr)):

@@ -203,10 +203,19 @@ def fit_lr_to_timeseries(timestamps: NDArray, arr: NDArray) -> List:
     return [lr.intercept_, lr.coef_[0], r2]
 
 
-def find_sequential_subarrays(arr):
+def find_sequential_subarrays(arr, min_length: int = 3):
     arr = np.array(arr)
     breaks = np.where(np.diff(arr) != 1)[0] + 1
     subarrays = np.split(arr, breaks)
 
-    # Keep only runs of length > 2
-    return [sub.tolist() for sub in subarrays if len(sub) > 2]
+    # Keep only runs of length >= min_length
+    return [sub.tolist() for sub in subarrays if len(sub) >= min_length]
+
+
+def find_nonsequential_subarrays(arr, min_length: int = 3):
+    arr = np.array(arr)
+    breaks = np.where(np.diff(arr) != 1)[0] + 1
+    subarrays = np.split(arr, breaks)
+
+    # Keep only runs of length < min_length
+    return [sub.tolist() for sub in subarrays if 0 < len(sub) < min_length]
