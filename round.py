@@ -1105,14 +1105,21 @@ class Round:
                         bout_characteristics_group = bout_group.create_group('bout_characteristics')
                         bout_characteristics_group.create_dataset('bout_id', dtype='S10', data=[bout_unique_id.encode("ascii", "ignore")])
                         bout_characteristics_group.create_dataset('bout_duration_secs', dtype='f', data=self.timestamps[bout_end] - self.timestamps[bout_start])
+                        bout_characteristics_group.create_dataset('bout_duration_without_margin_secs', dtype='f', data=self.timestamps[bout_start:bout_end][-self.margin] - self.timestamps[bout_start:bout_end][self.margins[pid_in_bout][bout_id][0]])
+                        bout_characteristics_group.create_dataset('predator_in_arena_duration_secs', dtype='f', data=self.timestamps[bout_end - (self.margin - self.margins[pid_in_bout][bout_id][1])] - self.timestamps[bout_start])
                         bout_characteristics_group.create_dataset('bout_framerate', dtype='f', data=self.avg_fs)
                         bout_characteristics_group.create_dataset('prey_trajectory', dtype='f', data=[self.agent_data_arrs[aid][bout_start:bout_end] for aid in range(self.n_agents)])
-                        bout_characteristics_group.create_dataset('predator_trajectory', dtype='f', data=[self.pred_data_arrs[pid][bout_start:bout_end] for pid in range(self.n_preds)])
+                        pred_data_arrs = [np.copy(self.pred_data_arrs[pid]) for pid in range(self.n_preds)]
+                        pred_data_arrs[pid_in_bout][bout_end - (self.margin - self.margins[pid_in_bout][bout_id][1]):bout_end] = pred_data_arrs[pid_in_bout][bout_end - (self.margin - self.margins[pid_in_bout][bout_id][1])]
+                        pred_trajectory = [pred_data_arrs[pid][bout_start:bout_end] for pid in range(self.n_preds)]
+                        bout_characteristics_group.create_dataset('predator_trajectory', dtype='f', data=pred_trajectory)
                         bout_characteristics_group.create_dataset('evasion_detected', dtype='i', data=len(self.bout_evasion_start_ids[pid_in_bout][bout_id]) if evasion_detected else 0)
                         bout_characteristics_group.create_dataset('evasion_start', dtype='i', data=self.bout_evasion_start_ids[pid_in_bout][bout_id] if evasion_detected else -1)
                         bout_characteristics_group.create_dataset('evasion_end', dtype='i', data=self.bout_evasion_end_ids[pid_in_bout][bout_id] if evasion_detected else -1)
                         bout_characteristics_group.create_dataset('evasion_start_timestamp', dtype='f', data=self.bout_evasion_start_times[pid_in_bout][bout_id] if evasion_detected else -1)
                         bout_characteristics_group.create_dataset('evasion_end_timestamp', dtype='f', data=self.bout_evasion_end_times[pid_in_bout][bout_id] if evasion_detected else -1)
+                        bout_characteristics_group.create_dataset('inside_arena_bout_end', dtype='i', data=bout_end - bout_start - (self.margin - self.margins[pid_in_bout][bout_id][1]))
+                        bout_characteristics_group.create_dataset('inside_arena_bout_end_timestamp', dtype='f', data=self.timestamps[bout_end - (self.margin - self.margins[pid_in_bout][bout_id][1])])
                         # fountain detection and score manual/automatic....
                         bout_characteristics_group.create_dataset('isolated_individual_detected', dtype='i', data=1 if np.any([len(self.preds_isolated_individuals[pid_in_bout][bout_id][tid]) > 0 for tid in range(bout_end - bout_start)]) else 0)
 
@@ -1147,10 +1154,18 @@ class Round:
 
                         # Predator characteristics
                         pred_characteristics_group = bout_group.create_group('predator_characteristics')
-                        pred_characteristics_group.create_dataset('predator_speed', dtype='f', data=preds_speed[pid_in_bout][bout_start:bout_end])
-                        pred_characteristics_group.create_dataset('predator_speed_raw', dtype='f', data=preds_speed_unsmoothed[pid_in_bout][bout_start:bout_end])
-                        pred_characteristics_group.create_dataset('predator_position_attack_angle', dtype='f', data=preds_attack_angle[pid_in_bout][bout_start:bout_end])
-                        pred_characteristics_group.create_dataset('predator_distance_to_com', dtype='f', data=preds_dist_to_com[pid_in_bout][bout_start:bout_end])
+                        pred_speed_bout = np.copy(preds_speed[pid_in_bout][bout_start:bout_end])
+                        pred_speed_bout[-(self.margin - self.margins[pid_in_bout][bout_id][1]):] = np.nan
+                        pred_characteristics_group.create_dataset('predator_speed', dtype='f', data=pred_speed_bout)
+                        pred_speed_unsmoothed_bout = np.copy(preds_speed_unsmoothed[pid_in_bout][bout_start:bout_end])
+                        pred_speed_unsmoothed_bout[-(self.margin - self.margins[pid_in_bout][bout_id][1]):] = np.nan
+                        pred_characteristics_group.create_dataset('predator_speed_raw', dtype='f', data=pred_speed_unsmoothed_bout)
+                        pred_attack_angle_bout = np.copy(preds_attack_angle[pid_in_bout][bout_start:bout_end])
+                        pred_attack_angle_bout[-(self.margin - self.margins[pid_in_bout][bout_id][1]):] = np.nan
+                        pred_characteristics_group.create_dataset('predator_position_attack_angle', dtype='f', data=pred_attack_angle_bout)
+                        pred_dist_to_com_bout = np.copy(preds_dist_to_com[pid_in_bout][bout_start:bout_end])
+                        pred_dist_to_com_bout[-(self.margin - self.margins[pid_in_bout][bout_id][1]):] = np.nan
+                        pred_characteristics_group.create_dataset('predator_distance_to_com', dtype='f', data=pred_dist_to_com_bout)
                         pred_characteristics_group.create_dataset('predator_attack_straightness_evasion', dtype='f', data=preds_straightness_evasion[pid_in_bout][bout_id] if evasion_detected else np.nan) # might need to accommodate list datatype?
                         pred_characteristics_group.create_dataset('predator_attack_straightness_bout', dtype='f', data=preds_straightness_bout[pid_in_bout][bout_id])
 
