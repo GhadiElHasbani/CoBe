@@ -834,8 +834,12 @@ class RoundPlotter:
                 heights = np.array([1, 1, 1, 8*1.1, np.nanmax(pred_dist_to_com), np.nanmax(pred_attack_angle)])*2
                 for ax_id, ax in enumerate([args_dict['ax_circularity'], args_dict['ax_convexity'], args_dict['ax_polarisation'],
                                             args_dict['ax_bout_info'], args_dict['ax_pred_dist_to_com'], args_dict['ax_pred_attack_angle']]):
+                    #end
                     left = timestamps[-self.round.margin]
-                    ax.barh(0, width=self.round.timestamps[-1] - left, left=left, height=heights[ax_id], color='grey', alpha=0.3)
+                    ax.barh(0, width=timestamps[-1] - left, left=left, height=heights[ax_id], color='grey', alpha=0.1)
+
+                    #start
+                    ax.barh(0, width=timestamps[self.round.margins[pid_in_bout][bout_idx][0]] - timestamps[0], left=timestamps[0], height=heights[ax_id], color='grey', alpha=0.1)
 
             return args_dict
 
@@ -846,13 +850,21 @@ class RoundPlotter:
         agents_data = [self.round.agents_data[aid][bout_start:bout_end] for aid in range(self.round.n_agents)]
         agent_com = self.round.agent_com[bout_start:bout_end]
         agent_com_vel = self.round.compute_agent_com_velocity()[bout_start:bout_end]
-        preds_data = [self.round.preds_data[pid][bout_start:bout_end] for pid in range(self.round.n_preds)]
+        pred_data_arrs = [np.copy(self.round.pred_data_arrs[pid]) for pid in range(self.round.n_preds)]
+        pred_data_arrs[pid_in_bout][bout_end - (self.round.margin - self.round.margins[pid_in_bout][bout_idx][1]):bout_end] = pred_data_arrs[pid_in_bout][bout_end - (self.round.margin - self.round.margins[pid_in_bout][bout_idx][1])]
+        preds_data = [pred_data_arrs[pid][bout_start:bout_end] for pid in range(self.round.n_preds)]
         pred_speed = self.round.compute_predator_speed()[pid_in_bout][bout_start:bout_end]
         pred_speed_smoothed = self.round.compute_predator_speed(smooth=True, smoothing_args=smoothing_args)[pid_in_bout][bout_start:bout_end]
+        pred_speed[-(self.round.margin - self.round.margins[pid_in_bout][bout_idx][1]):] = np.nan
+        pred_speed_smoothed[-(self.round.margin - self.round.margins[pid_in_bout][bout_idx][1]):] = np.nan
         timestamps = self.round.timestamps[bout_start:bout_end]
 
         preds_data_vel = [self.round.compute_predator_velocity()[pid][bout_start:bout_end] for pid in range(self.round.n_preds)]
         preds_data_speed = [self.round.compute_predator_speed()[pid][bout_start:bout_end] for pid in range(self.round.n_preds)]
+        for pid in range(self.round.n_preds):
+            if pid == pid_in_bout and np.any(self.round.vel_vec_adj_at_end[pid_in_bout][bout_idx] != 0):
+                preds_data_vel[pid][-(self.round.margin - self.round.margins[pid_in_bout][bout_idx][1]):] = self.round.vel_vec_adj_at_end[pid_in_bout][bout_idx]
+                preds_data_speed[pid][-(self.round.margin - self.round.margins[pid_in_bout][bout_idx][1]):] = np.nan
         speed_spike_present = np.any(preds_data_speed[pid_in_bout] > speed_spike_threshold)
         #prey_on_both_sides_of_pred = [self.round.check_if_preys_on_both_sides_of_predator()[pid][bout_start:bout_end] for pid in range(self.round.n_preds)]
 
@@ -885,6 +897,8 @@ class RoundPlotter:
 
             pred_dist_to_com = self.round.compute_predator_distance_to_agent_com()[pid_in_bout][bout_start:bout_end]
             pred_attack_angle = self.round.compute_predator_attack_angle()[pid_in_bout][bout_start:bout_end]
+            pred_dist_to_com[-(self.round.margin - self.round.margins[pid_in_bout][bout_idx][1]):] = np.nan
+            pred_attack_angle[-(self.round.margin - self.round.margins[pid_in_bout][bout_idx][1]):] = np.nan
 
         fig = plt.figure(figsize=(15.12, 9.82), dpi=100)
         fig.suptitle(f"Experiment ID: {self.round.experiment_id}, Bout ID: {bout_id}")
