@@ -61,6 +61,7 @@ class Round:
         width = ((2 ** 0.5) * radius + radius * 2) / 2
 
         self.unit_space = width_in_m / (2 * radius)
+        self.original_arena_width = width_in_m
         self.radius = radius * self.unit_space
         self.center = (center[0] * self.unit_space, center[1] * self.unit_space)
         self.width = width * self.unit_space
@@ -150,6 +151,8 @@ class Round:
 
         # storing agent center of mass over time
         self.agent_com = np.mean(np.array(self.agent_data_arrs), axis=0)
+
+        self.pred_vel = self.compute_predator_velocity()
 
         # create bouts
         self.pred_bout_bounds = None
@@ -380,7 +383,8 @@ class Round:
                            speed_threshold: float = 0.,
                            speed_tolerance: float = 1.,
                            absolute_speed_threshold: float = None,
-                           bout_ids_to_remove: List[str] = None):
+                           bout_ids_to_remove: List[str] = None,
+                           cut_margin_at_border: bool = True):
         self.margin = margin
         dist_threshold = dist_tolerance*self.width/2
 
@@ -408,6 +412,9 @@ class Round:
 
         if bout_ids_to_remove is not None:
             self.remove_bout_by_id(ids=bout_ids_to_remove)
+
+        if cut_margin_at_border:
+            self.cut_bout_margins_at_border()
 
         self.organize_bout_info()
 
@@ -469,6 +476,36 @@ class Round:
 
         print(f"--> {np.sum([len(self.pred_bout_bounds_filtered[pid]) for pid in range(self.n_preds)])} remain")
 
+    def cut_bout_margins_at_border(self):
+        print(f"Cutting bout margins at border")
+
+        self.margins = [[] for _ in range(self.n_preds)]
+        self.vel_vec_adj_at_end = [[] for _ in range(self.n_preds)]
+        for pid in range(self.n_preds):
+            for i, bout_bounds in enumerate(self.pred_bout_bounds_filtered[pid]):
+                bout_start, bout_end = bout_bounds
+
+                pred_data_before = self.pred_data_arrs[pid][bout_start:bout_start + self.margin]
+                pred_data_after = self.pred_data_arrs[pid][bout_end - self.margin:bout_end]
+
+                cut_point_before = np.where(np.any(np.abs(pred_data_before) > self.original_arena_width / 2, axis=1))[0]
+                cut_point_after = np.where(np.any(np.abs(pred_data_after) > self.original_arena_width / 2, axis=1))[0]
+                cut_point_before = cut_point_before[-1] if len(cut_point_before) > 0 else 0
+                cut_point_after = cut_point_after[0] if len(cut_point_after) > 0 else self.margin - 1
+
+                self.pred_bout_bounds_filtered[pid][i] = np.array([bout_start + cut_point_before, bout_end])
+                self.pred_bout_bounds[pid][np.argwhere(self.pred_bout_ids[pid] == self.pred_bout_ids_filtered[pid][i])[0][0]] = np.array([bout_start + cut_point_before, bout_end])
+                self.margins[pid].append([self.margin - cut_point_before, cut_point_after])
+
+                if cut_point_after == self.margin - 1:
+                    self.vel_vec_adj_at_end[pid].append([0,0])
+                else:
+                    position_at_cut_point = pred_data_after[cut_point_after + 1]
+                    if np.abs(position_at_cut_point[0]) > self.original_arena_width / 2:
+                        self.vel_vec_adj_at_end[pid].append([np.sign(position_at_cut_point[0])*0.1, 0])
+                    else:
+                        self.vel_vec_adj_at_end[pid].append([0, np.sign(position_at_cut_point[1]*0.1)])
+
     def remove_bout_by_id(self, ids: List[str]):
         pred_bout_ids_filters = [np.logical_not(np.isin(self.pred_bout_ids_filtered[pid], ids)) for pid in range(self.n_preds)]
 
@@ -499,107 +536,12 @@ class Round:
             [self.agent_com[pred_bout_bound_discarded[0]:pred_bout_bound_discarded[1]] for pred_bout_bound_discarded in
              pred_bout_bounds_discarded[i]]) if len(pred_bout_bounds_discarded[i]) > 0 else [] for i in range(len(pred_bout_bounds_discarded))]
 
-    def compute_bout_evasion_bounds_old(self,
-                                    vel_angle_change_limit: float = 90.,
-                                    pred_dist_to_com_limit: float = 0.4,
-                                    jitter_reset_mechanism: bool = True,
-                                    check_prey_on_both_sides: bool = True,
-                                    margin: int = 0):
-        print("Computing bout evasion bounds")
-        n_preys_behind_pred = self.compute_n_preys_behind_predator()
-        preys_behind_pred = self.compute_preys_behind_predator()
-        pred_vel_arrs = self.compute_predator_velocity()
-        pred_dist_to_com_arrs = self.compute_predator_distance_to_agent_com()
-        pred_prey_sides = self.check_which_side_of_predator_preys_on()
 
-        self.bout_evasion_start_times = [[] for _ in range(self.n_preds)]
-        self.bout_evasion_start_ids = [[] for _ in range(self.n_preds)]
-
-        self.bout_evasion_end_times = [[] for _ in range(self.n_preds)]
-        self.bout_evasion_end_ids = [[] for _ in range(self.n_preds)]
         for pid in range(self.n_preds):
-            evasions_count = 0
-            for i in range(len(self.pred_bout_bounds_filtered[pid])):
-                bout_start, bout_end = self.pred_bout_bounds_filtered[pid][i]
-                bout_id = self.pred_bout_ids_filtered[pid][i]
-                n_preys_behind_pred_bout = n_preys_behind_pred[pid][bout_start:bout_end]
-                timestamps_bout = self.timestamps[bout_start:bout_end]
-                pred_dist_to_com_bout = pred_dist_to_com_arrs[pid][bout_start:bout_end]
-                pred_vel_bout = pred_vel_arrs[pid][bout_start:bout_end]
-                pred_prey_sides_bout = pred_prey_sides[pid][bout_start:bout_end]
-                preys_behind_pred_bout = preys_behind_pred[pid][bout_start:bout_end]
-                all_preys_in_front_prev = False
-                prey_behind_on_both_sides_during_evasion = False
-                evasion_started = False
-                evasion_ended = False
-                for tid in range(len(timestamps_bout)):
-                    n_preys_behind = n_preys_behind_pred_bout[tid]
 
-                    dist_to_com_condition = True if pred_dist_to_com_limit is None else pred_dist_to_com_bout[tid] <= pred_dist_to_com_limit*self.width/2
 
-                    pred_vel_change = compute_angle(pred_vel_bout[tid-1], np.array([0., 0.]), pred_vel_bout[tid])
-                    vel_angle_change_condition = True if vel_angle_change_limit is None else pred_vel_change <= vel_angle_change_limit
 
-                    conditions = not tid == 0 and dist_to_com_condition and vel_angle_change_condition
-
-                    prey_behind_sides = pred_prey_sides_bout[tid][preys_behind_pred_bout[tid] == 1]
-                    prey_behind_from_both_sides = np.any(prey_behind_sides == 1) and np.any(prey_behind_sides == -1) if check_prey_on_both_sides else True
-                    if conditions and (i == 0 or timestamps_bout[tid] > self.bout_evasion_end_times[pid][-1]):
-                        if n_preys_behind == 0:
-                            all_preys_in_front_prev = True
-
-                        if not evasion_started:
-                            if all_preys_in_front_prev and self.n_agents > n_preys_behind > 0 and tid != len(n_preys_behind_pred_bout) - 1:
-                                start_idx = max([0, tid - margin])
-                                #if i == 0 or timestamps_bout[start_idx] > self.bout_evasion_end_times[pid][-1]:
-                                self.bout_evasion_start_times[pid].append([timestamps_bout[start_idx]])
-                                self.bout_evasion_start_ids[pid].append([start_idx])
-                                evasions_count += 1
-                                evasion_started = True
-                                all_preys_in_front_prev = False
-
-                        else:
-                            if jitter_reset_mechanism and not evasion_ended and n_preys_behind == 0:
-                                self.bout_evasion_start_times[pid].pop()
-                                self.bout_evasion_start_ids[pid].pop()
-                                evasions_count -= 1
-                                evasion_started = False
-                                prey_behind_on_both_sides_during_evasion = False
-                            elif prey_behind_from_both_sides and self.n_agents > n_preys_behind > 0:
-                                prey_behind_on_both_sides_during_evasion = True
-                            elif n_preys_behind == self.n_agents:
-                                if (not check_prey_on_both_sides) or (check_prey_on_both_sides and prey_behind_on_both_sides_during_evasion):
-                                    end_idx = min([len(timestamps_bout) - 1, tid + margin])
-                                    self.bout_evasion_end_times[pid].append([timestamps_bout[end_idx]])
-                                    self.bout_evasion_end_ids[pid].append([end_idx])
-                                    evasion_ended = True
-                                    break
-
-                if evasion_started and not evasion_ended:
-                    if self.bout_evasion_start_ids[pid][-1] == len(timestamps_bout) - 1:
-                        print("evasion started at end of bout")
-                        self.bout_evasion_start_times[pid].pop()
-                        self.bout_evasion_start_ids[pid].pop()
-                        evasions_count -= 1
-                        evasion_started = False
-                    elif not prey_behind_on_both_sides_during_evasion:
-                        self.bout_evasion_start_times[pid].pop()
-                        self.bout_evasion_start_ids[pid].pop()
-                        evasions_count -= 1
-                        evasion_started = False
-                    else:
-                        end_idx = len(timestamps_bout) - 1
-                        self.bout_evasion_end_times[pid].append([timestamps_bout[end_idx]])
-                        self.bout_evasion_end_ids[pid].append([end_idx])
-                if not evasion_started:
-                    self.bout_evasion_start_times[pid].append([-1])
-                    self.bout_evasion_start_ids[pid].append([-1])
-                    self.bout_evasion_end_times[pid].append([-1])
-                    self.bout_evasion_end_ids[pid].append([-1])
-
-            print(f"--> {evasions_count} evasions detected for predator {pid + 1}")
-
-    def compute_bout_evasion_bounds(self):
+    def compute_bout_evasion_bounds(self, prop_agents_behind: float = 0.95, min_length: int = 3):
         print("Computing bout evasion bounds")
 
         self.bout_evasion_start_times = [[] for _ in range(self.n_preds)]
@@ -621,13 +563,20 @@ class Round:
                     x_coords = [self.agent_data_arrs[n_agent][j - 1][0] for n_agent in range(self.n_agents)]
                     y_coords = [self.agent_data_arrs[n_agent][j - 1][1] for n_agent in range(self.n_agents)]
 
-                    x_pred_future = self.pred_data_arrs[pid][j][0]
-                    y_pred_future = self.pred_data_arrs[pid][j][1]
+                    pred_data_arrs = [np.copy(self.pred_data_arrs[pid]) for pid in range(self.n_preds)]
+                    pred_data_arrs[pid][bout_end - (self.margin - self.margins[pid][i][1]):bout_end] = pred_data_arrs[pid][bout_end - (self.margin - self.margins[pid][i][1])]
 
-                    x_pred_now = self.pred_data_arrs[pid][j - 1][0]
-                    y_pred_now = self.pred_data_arrs[pid][j - 1][1]
+                    x_pred_future = pred_data_arrs[pid][j][0]
+                    y_pred_future = pred_data_arrs[pid][j][1]
 
-                    pred_vel = np.array([x_pred_now - x_pred_future, y_pred_now - y_pred_future])
+                    x_pred_now = pred_data_arrs[pid][j - 1][0]
+                    y_pred_now = pred_data_arrs[pid][j - 1][1]
+
+                    if j > bout_end - (self.margin - self.margins[pid][i][1]) and np.any(self.vel_vec_adj_at_end[pid][i] != 0):
+                        pred_vel = np.array(self.vel_vec_adj_at_end[pid][i]) - np.array([x_pred_now, y_pred_now])
+                    else:
+                        pred_vel = np.array([x_pred_now - x_pred_future, y_pred_now - y_pred_future])
+
                     rel_x = np.array(x_pred_now) - np.array(x_coords)
                     rel_y = np.array(y_pred_now) - np.array(y_coords)
 
@@ -638,7 +587,7 @@ class Round:
                     behind_mask = np.array(dot_array) < 0
                     front_mask = np.array(dot_array) > 0
 
-                    if np.sum(behind_mask) >= self.n_agents:
+                    if (j > bout_end - (self.margin - self.margins[pid][i][1]) and np.any(self.vel_vec_adj_at_end[pid][i] != 0) and np.sum(behind_mask) >= self.n_agents*prop_agents_behind) or np.sum(behind_mask) >= self.n_agents:
                         j_end_arr.append(j)
 
                     cross_products = pred_vel[0] * rel_y[:] - pred_vel[1] * rel_x[:]
@@ -669,8 +618,7 @@ class Round:
                     evs_start = seq_arr[sl][0]
 
                     cond = np.array(j_end_arr) > np.array(evs_start)  ## end time should be bigger than start time
-                    idx = np.argmax(
-                        cond) if cond.any() else np.nan  ## if there is no such end time, then there is no evasion end -- nan
+                    idx = np.argmax(cond) if cond.any() else np.nan  ## if there is no such end time, then there is no evasion end -- nan
                     if not np.isnan(idx):
                         evs_end = j_end_arr[idx]  ### take the first element which is larger than the start_of evasion
                     else:
@@ -694,8 +642,8 @@ class Round:
                         evs_start_arr = evs_start_arr[1:]
                         evs_end_arr = evs_end_arr[1:]
                 if len(evs_start_arr) > 0:
-                    evs_end_arr = evs_end_arr[evs_start_arr < bout_end - self.margin]
-                    evs_start_arr = evs_start_arr[evs_start_arr < bout_end - self.margin]
+                    evs_end_arr = evs_end_arr[evs_start_arr < bout_end - (self.margin - self.margins[pid][i][1])]
+                    evs_start_arr = evs_start_arr[evs_start_arr < bout_end - (self.margin - self.margins[pid][i][1])]
 
                 if len(evs_start_arr) > 0:
                     self.bout_evasion_start_ids[pid].append(evs_start_arr - bout_start)
@@ -734,7 +682,7 @@ class Round:
                             evasion_straightness_metrics.append(displacement/distance_traveled)
                         bout_straightness_metric[bout_id] = evasion_straightness_metrics
                 else:
-                    bout_positions = self.pred_data_arrs[pid][bout_start:bout_end]
+                    bout_positions = self.pred_data_arrs[pid][bout_start:bout_end - (self.margin - self.margins[pid][bout_id][1])]
 
                     distance_traveled = compute_distance_traveled(bout_positions)
                     displacement = euclidean_distance(bout_positions[0], bout_positions[-1])
