@@ -721,6 +721,11 @@ class RoundPlotter:
                     args_dict['ax_pred_dist_to_com'].text(x=bout_evasion_end_time[evasion_id], y=np.nanmax(pred_dist_to_com)+0.2,
                                                           rotation=90, fontsize="x-small",
                                                           s=f"{round(bout_evasion_end_time[evasion_id], 2)}")
+                if len(self.round.pred_enters_school_id[pid_in_bout][bout_idx]) > 0:
+                    for entry_id in range(len(self.round.pred_enters_school_id[pid_in_bout][bout_idx])):
+                        args_dict['ax_pred_dist_to_com'].scatter(x=self.round.pred_enters_school_timestamps[pid_in_bout][bout_idx][entry_id], y=0.1, marker='v', color='black')
+                        args_dict['ax_pred_dist_to_com'].scatter(x=self.round.pred_leaves_school_timestamps[pid_in_bout][bout_idx][entry_id], y=0.15, marker='^', color='black')
+
                 args_dict['ax_pred_attack_angle'].set_ylabel("Predator Position Attack Angle [degrees]")
 
                 args_dict['ax_polarisation'].set_xlim([timestamps[0], timestamps[-1]])
