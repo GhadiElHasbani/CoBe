@@ -544,6 +544,7 @@ class Round:
         self.pred_enters_school_timestamps = [[] for _ in range(self.n_preds)]
         self.pred_leaves_school_timestamps = [[] for _ in range(self.n_preds)]
         for pid in range(self.n_preds):
+            previous_last_exit = 0
             for bout_id in range(len(self.pred_bout_bounds_filtered[pid])):
                 bout_idx = self.pred_bout_ids_filtered[pid][bout_id]
                 bout_start, bout_end = self.pred_bout_bounds_filtered[pid][bout_id]
@@ -1115,7 +1116,7 @@ class Round:
                         smooth_metrics: bool = True, smoothing_args: Dict[str, Any] = None,
                         mark_speed_spike: bool = False, speed_spike_threshold: float = 10.,
                         rel_pos_at_bout_start: bool = True, with_plots: bool = True, with_csv: bool = True,
-                        with_hdf5: bool = False, specific_bout: List[str] = None) -> None:
+                        with_hdf5: bool = False, manual_annotations: str = "", specific_bout: List[str] = None) -> None:
         exp_plotter = RoundPlotter(self, **exp_plotter_args)
         com_speed = self.compute_agent_com_speed()
         preds_speed = self.compute_predator_speed(smooth=True)
@@ -1140,10 +1141,14 @@ class Round:
         #if os.path.isfile(output_hdf5_file) and with_hdf5:  # Empty the file if it already exists
         #    f = open(output_hdf5_file, "w+")
         #    f.close()
+        if with_hdf5 and manual_annotations != "" and os.path.exists(manual_annotations):
+            print("--->Including manual annotation in HDF5")
+            manual_annotations_df = pd.read_excel(manual_annotations)
+            manual_annotations_df = manual_annotations_df[manual_annotations_df["Experiment ID"] == int(self.experiment_id)]
 
         for pid_in_bout in range(self.n_preds):
             for bout_id in range(len(self.pred_bout_bounds_filtered[pid_in_bout])):
-                
+
                 bout_start, bout_end = self.pred_bout_bounds_filtered[pid_in_bout][bout_id]
                 bout_unique_id = self.pred_bout_ids_filtered[pid_in_bout][bout_id]
                 if specific_bout is None or bout_unique_id in specific_bout:
@@ -1153,6 +1158,7 @@ class Round:
                         # HDF5 file
                         output_hdf5 = h5py.File(output_hdf5_file, 'a', libver='latest')
                         print(f"Writing bout data {self.pred_bout_ids_filtered[pid_in_bout][bout_id]} to {output_hdf5_file}...")
+
                         experiment_group = output_hdf5.require_group(self.experiment_id)
                         round_group = experiment_group.require_group(self.round_name)
                         bout_group = round_group.create_group(bout_unique_id)
@@ -1160,6 +1166,7 @@ class Round:
                         # Bout characteristics
                         bout_characteristics_group = bout_group.create_group('bout_characteristics')
                         bout_characteristics_group.create_dataset('bout_id', dtype='S10', data=[bout_unique_id.encode("ascii", "ignore")])
+                        bout_characteristics_group.create_dataset('bout_timestamps', dtype='f', data=self.timestamps[bout_start:bout_end])
                         bout_characteristics_group.create_dataset('bout_duration_secs', dtype='f', data=self.timestamps[bout_end] - self.timestamps[bout_start])
                         bout_characteristics_group.create_dataset('bout_duration_without_margin_secs', dtype='f', data=self.timestamps[bout_start:bout_end][-self.margin] - self.timestamps[bout_start:bout_end][self.margins[pid_in_bout][bout_id][0]])
                         bout_characteristics_group.create_dataset('predator_in_arena_duration_secs', dtype='f', data=self.timestamps[bout_end - (self.margin - self.margins[pid_in_bout][bout_id][1])] - self.timestamps[bout_start])
@@ -1176,6 +1183,11 @@ class Round:
                         bout_characteristics_group.create_dataset('evasion_end_timestamp', dtype='f', data=self.bout_evasion_end_times[pid_in_bout][bout_id] if evasion_detected else -1)
                         bout_characteristics_group.create_dataset('inside_arena_bout_end', dtype='i', data=bout_end - bout_start - (self.margin - self.margins[pid_in_bout][bout_id][1]))
                         bout_characteristics_group.create_dataset('inside_arena_bout_end_timestamp', dtype='f', data=self.timestamps[bout_end - (self.margin - self.margins[pid_in_bout][bout_id][1])])
+                        bout_characteristics_group.create_dataset('in_convex_hull_start', dtype='i', data=self.pred_enters_school_id[pid_in_bout][bout_id] if len(self.pred_enters_school_id[pid_in_bout][bout_id]) > 0 else -1)
+                        bout_characteristics_group.create_dataset('in_convex_hull_end', dtype='i', data=self.pred_leaves_school_id[pid_in_bout][bout_id] if len(self.pred_leaves_school_id[pid_in_bout][bout_id]) > 0 else -1)
+                        bout_characteristics_group.create_dataset('in_convex_hull_start_timestamp', dtype='f', data=self.pred_enters_school_timestamps[pid_in_bout][bout_id] if len(self.pred_enters_school_timestamps[pid_in_bout][bout_id]) > 0 else -1)
+                        bout_characteristics_group.create_dataset('in_convex_hull_end_timestamp', dtype='f', data=self.pred_leaves_school_timestamps[pid_in_bout][bout_id] if len(self.pred_leaves_school_timestamps[pid_in_bout][bout_id]) > 0 else -1)
+                        bout_characteristics_group.create_dataset('predator_intersects_convex_hull', dtype='i',data=1 if len(self.pred_enters_school_id[pid_in_bout][bout_id]) > 0 else 0)
                         # fountain detection and score manual/automatic....
                         bout_characteristics_group.create_dataset('isolated_individual_detected', dtype='i', data=1 if np.any([len(self.preds_isolated_individuals[pid_in_bout][bout_id][tid]) > 0 for tid in range(bout_end - bout_start)]) else 0)
 
@@ -1222,8 +1234,29 @@ class Round:
                         pred_dist_to_com_bout = np.copy(preds_dist_to_com[pid_in_bout][bout_start:bout_end])
                         pred_dist_to_com_bout[-(self.margin - self.margins[pid_in_bout][bout_id][1]):] = np.nan
                         pred_characteristics_group.create_dataset('predator_distance_to_com', dtype='f', data=pred_dist_to_com_bout)
-                        pred_characteristics_group.create_dataset('predator_attack_straightness_evasion', dtype='f', data=preds_straightness_evasion[pid_in_bout][bout_id] if evasion_detected else np.nan) # might need to accommodate list datatype?
+                        pred_characteristics_group.create_dataset('predator_attack_straightness_evasion', dtype='f', data=preds_straightness_evasion[pid_in_bout][bout_id] if evasion_detected else np.nan)
                         pred_characteristics_group.create_dataset('predator_attack_straightness_bout', dtype='f', data=preds_straightness_bout[pid_in_bout][bout_id])
+
+                        #Manual Annotations
+                        if manual_annotations != "" and os.path.exists(manual_annotations):
+                            manual_annotations_bout = manual_annotations_df[manual_annotations_df['Bout ID'] == bout_unique_id]
+
+                            bout_characteristics_group.create_dataset('excluded', dtype='i', data=manual_annotations_bout['Excluded'])
+                            bout_characteristics_group.create_dataset('manual_evasion_detected', dtype='i', data=manual_annotations_bout['Evasion Detected'].values.astype(int))
+
+                            n_evasions_detected = manual_annotations_bout['Evasion Detected'].values.astype(int)[0]
+
+                            manual_fountain_detected = manual_annotations_bout['Fountain Detected (Manual)'].values
+                            prey_characteristics_group.create_dataset('manual_fountain_detected', dtype='f', data=manual_fountain_detected.astype(float) if n_evasions_detected < 2 else np.array(manual_fountain_detected[0].split(',')).astype(float))
+
+                            manual_splitting_score = manual_annotations_bout['Manual Splitting Score'].values
+                            prey_characteristics_group.create_dataset('manual_splitting_score', dtype='i', data=manual_splitting_score.astype(int) if n_evasions_detected < 2 else np.array(manual_splitting_score[0].split(',')).astype(int))
+
+                            manual_arches_score = manual_annotations_bout['Manual Arches Score'].values
+                            prey_characteristics_group.create_dataset('manual_arches_score', dtype='f', data=manual_arches_score.astype(float) if n_evasions_detected < 2 else np.array(manual_arches_score[0].split(',')).astype(float))
+
+                            manual_reunition_score = manual_annotations_bout['Manual Reunition Score'].values
+                            prey_characteristics_group.create_dataset('manual_reunition_score', dtype='i', data=manual_reunition_score.astype(int) if n_evasions_detected < 2 else np.array(manual_reunition_score[0].split(',')).astype(int))
 
                         output_hdf5.close()
 

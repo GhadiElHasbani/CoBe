@@ -19,7 +19,7 @@ class RoundsManager:
                         exp_plotter_args: Dict[str, Any],
                         mark_speed_spike: bool = False,
                         speed_spike_threshold: float = 10.,
-                        with_csv: bool = True, with_plots: bool = True, with_hdf5: bool = False,
+                        with_csv: bool = True, with_plots: bool = True, with_hdf5: bool = False, manual_annotations: str = "",
                         specific_experiment: List[str] = None, specific_round: List[int] = None, specific_bout: List[str] = None):
         if not os.path.exists(self.output_path):
             os.makedirs(self.output_path)
@@ -70,6 +70,7 @@ class RoundsManager:
 
                     exp.write_bout_info(output_path=round_output_path, exp_plotter_args=exp_plotter_args,
                                         mark_speed_spike=mark_speed_spike, speed_spike_threshold=speed_spike_threshold,
+                                        manual_annotations=manual_annotations,
                                         with_csv=with_csv, with_plots=with_plots, with_hdf5=with_hdf5, specific_bout=specific_bout)
 
     def write_round_info(self,
