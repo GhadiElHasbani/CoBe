@@ -1,6 +1,7 @@
 import itertools
 
 import numpy as np
+import pandas as pd
 import scipy.spatial
 import shapely
 from tinyflux import TinyFlux
@@ -537,8 +538,11 @@ class Round:
              pred_bout_bounds_discarded[i]]) if len(pred_bout_bounds_discarded[i]) > 0 else [] for i in range(len(pred_bout_bounds_discarded))]
 
     def check_pred_in_school(self):
-        pred_in_school = [[] for _ in range(self.n_preds)]
-
+        pred_inter_school = [[] for _ in range(self.n_preds)]
+        self.pred_enters_school_id = [[] for _ in range(self.n_preds)]
+        self.pred_leaves_school_id = [[] for _ in range(self.n_preds)]
+        self.pred_enters_school_timestamps = [[] for _ in range(self.n_preds)]
+        self.pred_leaves_school_timestamps = [[] for _ in range(self.n_preds)]
         for pid in range(self.n_preds):
             for bout_id in range(len(self.pred_bout_bounds_filtered[pid])):
                 bout_idx = self.pred_bout_ids_filtered[pid][bout_id]
@@ -551,15 +555,38 @@ class Round:
                 pred_positions = pred_data_arrs[pid][bout_start:bout_end]
 
                 in_school = []
+                inter_school = [False]
                 for id in range(agents_positions.shape[0]):
                     convexhull = scipy.spatial.ConvexHull(agents_positions[id])
                     convexhull_points = agents_positions[id][convexhull.vertices]
                     convexhull_polygon = shapely.geometry.Polygon(convexhull_points)
-                    in_school.append(convexhull_polygon.contains(shapely.geometry.Point(*pred_positions[id])))
+                    if id > 0:
+                        inter_school.append(convexhull_polygon.intersects(shapely.geometry.LineString([Point(shapely.geometry.Point(*pred_positions[id])), Point(shapely.geometry.Point(*pred_positions[id - 1]))])))
+                    in_school.append(convexhull_polygon.intersects(Point(shapely.geometry.Point(*pred_positions[id]))))
 
-                pred_in_school[pid].append(in_school)
+                in_range = False
+                pred_enters_school_ids = []
+                pred_leaves_school_ids = []
+                for i in range(len(inter_school)):
+                    if inter_school[i]:
+                        if not in_range:
+                            pred_enters_school_ids.append(i)
+                            in_range = True
+                    else:
+                        if in_range:
+                            pred_leaves_school_ids.append(i)
+                            in_range = False
+                if in_range:
+                    pred_leaves_school_ids.append(i)
 
-        return pred_in_school
+                pred_inter_school[pid].append(inter_school)
+                self.pred_enters_school_id[pid].append(np.array(pred_enters_school_ids)[np.array(self.timestamps[bout_start:bout_end][pred_enters_school_ids]) > previous_last_exit])
+                self.pred_leaves_school_id[pid].append(np.array(pred_leaves_school_ids)[np.array(self.timestamps[bout_start:bout_end][pred_enters_school_ids]) > previous_last_exit])
+                self.pred_enters_school_timestamps[pid].append(self.timestamps[bout_start:bout_end][self.pred_enters_school_id[pid][-1].tolist()])
+                self.pred_leaves_school_timestamps[pid].append(self.timestamps[bout_start:bout_end][self.pred_leaves_school_id[pid][-1].tolist()])
+                previous_last_exit = self.pred_leaves_school_timestamps[pid][-1][-1] if len(self.pred_leaves_school_timestamps[pid][-1]) > 0 else previous_last_exit
+
+        return pred_inter_school
 
     def compute_bout_evasion_bounds(self, prop_agents_behind: float = 0.95, min_length: int = 3):
         print("Computing bout evasion bounds")
@@ -680,7 +707,7 @@ class Round:
                     self.bout_evasion_start_times[pid].append(timestamps_bout[evs_start_arr - bout_start])
                     self.bout_evasion_end_times[pid].append(timestamps_bout[evs_end_arr - bout_start + 1])
 
-                    evasion_end_previous_bout_ids = np.max(evs_end_arr)
+                    evasion_end_previous_bout_ids = np.max(evs_end_arr) + 2
                 else:
                     self.bout_evasion_start_ids[pid].append([-1])
                     self.bout_evasion_end_ids[pid].append([-1])
