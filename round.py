@@ -1193,7 +1193,6 @@ class Round:
 
                         # Prey characteristics
                         prey_characteristics_group = bout_group.create_group('prey_characteristics')
-                            # fount characteristics manual scores...
                         prey_characteristics_group.create_dataset('circularity', dtype='f', data=circularity[pid_in_bout][bout_id] if evasion_detected else np.nan)
                         prey_characteristics_group.create_dataset('convexity', dtype='f', data=convexity[pid_in_bout][bout_id] if evasion_detected else np.nan)
                         prey_characteristics_group.create_dataset('polarisation', dtype='f', data=polarisation[pid_in_bout][bout_id] if evasion_detected else np.nan)
@@ -1201,6 +1200,8 @@ class Round:
                         prey_characteristics_group.create_dataset('polarisation_raw', dtype='f', data=polarisation_unsmoothed[pid_in_bout][bout_id] if evasion_detected else np.nan)
                         prey_characteristics_group.create_dataset('circularity_lr_slope', dtype='f', data=[circularity_lr_info[pid_in_bout][bout_id][evasion_id][1] for evasion_id in range(len(self.bout_evasion_start_ids[pid_in_bout][bout_id]))] if evasion_detected else np.nan)
                         prey_characteristics_group.create_dataset('polarisation_lr_slope', dtype='f', data=[polarisation_lr_info[pid_in_bout][bout_id][evasion_id][1] for evasion_id in range(len(self.bout_evasion_start_ids[pid_in_bout][bout_id]))] if evasion_detected else np.nan)
+                        prey_characteristics_group.create_dataset('circularity_lr_intercept', dtype='f', data=[circularity_lr_info[pid_in_bout][bout_id][evasion_id][0] for evasion_id in range(len(self.bout_evasion_start_ids[pid_in_bout][bout_id]))] if evasion_detected else np.nan)
+                        prey_characteristics_group.create_dataset('polarisation_lr_intercept', dtype='f', data=[polarisation_lr_info[pid_in_bout][bout_id][evasion_id][0] for evasion_id in range(len(self.bout_evasion_start_ids[pid_in_bout][bout_id]))] if evasion_detected else np.nan)
                         prey_characteristics_group.create_dataset('circularity_lr_window_fit_bound_values', dtype='f', data=[[circularity_lr_info[pid_in_bout][bout_id][evasion_id][1] * (self.bout_evasion_start_times[pid_in_bout][bout_id][evasion_id]) + circularity_lr_info[pid_in_bout][bout_id][evasion_id][0],
                                                                                                                               circularity_lr_info[pid_in_bout][bout_id][evasion_id][1] * (self.timestamps[bout_start:bout_end][polarisation_lr_window[pid_in_bout][bout_id][evasion_id] + 1 + self.bout_evasion_start_ids[pid_in_bout][bout_id][evasion_id]]) + circularity_lr_info[pid_in_bout][bout_id][evasion_id][0]] for evasion_id in range(len(self.bout_evasion_start_ids[pid_in_bout][bout_id]))] if evasion_detected else np.nan)
                         prey_characteristics_group.create_dataset('circularity_lr_window_bound_values', dtype='f', data=[[circularity[pid_in_bout][bout_id][self.bout_evasion_start_ids[pid_in_bout][bout_id][evasion_id]],
@@ -1222,6 +1223,7 @@ class Round:
 
                         # Predator characteristics
                         pred_characteristics_group = bout_group.create_group('predator_characteristics')
+                        pred_characteristics_group.create_dataset('predator_positions', dtype='f', data=self.pred_data_arrs[pid_in_bout][bout_start:bout_end])
                         pred_speed_bout = np.copy(preds_speed[pid_in_bout][bout_start:bout_end])
                         pred_speed_bout[-(self.margin - self.margins[pid_in_bout][bout_id][1]):] = np.nan
                         pred_characteristics_group.create_dataset('predator_speed', dtype='f', data=pred_speed_bout)
@@ -1244,7 +1246,7 @@ class Round:
                             bout_characteristics_group.create_dataset('excluded', dtype='i', data=manual_annotations_bout['Excluded'])
                             bout_characteristics_group.create_dataset('manual_evasion_detected', dtype='i', data=manual_annotations_bout['Evasion Detected'].values.astype(int))
 
-                            n_evasions_detected = manual_annotations_bout['Evasion Detected'].values.astype(int)[0]
+                            n_evasions_detected = int(manual_annotations_bout['Evasion Detected'].values.astype(int)[0])
 
                             manual_fountain_detected = manual_annotations_bout['Fountain Detected (Manual)'].values
                             prey_characteristics_group.create_dataset('manual_fountain_detected', dtype='f', data=manual_fountain_detected.astype(float) if n_evasions_detected < 2 else np.array(manual_fountain_detected[0].split(',')).astype(float))
