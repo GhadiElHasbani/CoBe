@@ -700,14 +700,14 @@ class RoundPlotter:
                                      keep_com_history=keep_com_history, keep_agent_history=keep_agent_history, force_2d=force_2d, show_true_arena_border=show_true_arena_border)
 
             if fountain_metric_method == "convexhull" and not with_metrics:
-                    hull = self.round.preds_convex_hulls[pid_in_bout][bout_idx]
-                    hull_points = self.round.preds_convex_hull_points[pid_in_bout][bout_idx]
-                    #args_dict['ax_evasion_trajectory'].plot(hull_points[hull.vertices,0], hull_points[hull.vertices,1], 'r--', lw=2)
-                    for simplex in hull.simplices:
-                        args_dict['ax_evasion_trajectory'].plot(hull_points[simplex, 0], hull_points[simplex, 1], 'k-')
+                hull = self.round.preds_convex_hulls[pid_in_bout][bout_idx]
+                hull_points = self.round.preds_convex_hull_points[pid_in_bout][bout_idx]
+                #args_dict['ax_evasion_trajectory'].plot(hull_points[hull.vertices,0], hull_points[hull.vertices,1], 'r--', lw=2)
+                for simplex in hull.simplices:
+                    args_dict['ax_evasion_trajectory'].plot(hull_points[simplex, 0], hull_points[simplex, 1], 'k-')
 
-                    bounding_circle_x, bounding_circle_y = self.round.preds_bounding_circles[pid_in_bout][bout_idx].xy
-                    args_dict['ax_evasion_trajectory'].plot(bounding_circle_x, bounding_circle_y)
+                bounding_circle_x, bounding_circle_y = self.round.preds_bounding_circles[pid_in_bout][bout_idx].xy
+                args_dict['ax_evasion_trajectory'].plot(bounding_circle_x, bounding_circle_y)
 
             if with_metrics:
                 args_dict['ax_circularity'].set_ylabel("Circularity")
